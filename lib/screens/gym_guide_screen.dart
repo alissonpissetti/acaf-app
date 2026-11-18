@@ -194,7 +194,8 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
     return null;
   }
 
-  void _openCheckIn(AppState appState) {
+  void _openCheckInFromContext(String? planName) {
+    final appState = context.read<AppState>();
     final gym = _primaryGym(appState);
     if (gym == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -205,7 +206,6 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
       );
       return;
     }
-    final planName = appState.activeConnectSubscription?.planName;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MemberCheckInScreen(gym: gym, planName: planName),
@@ -216,7 +216,15 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
   @override
   Widget build(BuildContext context) {
     final location = context.watch<LocationState>();
-    final appState = context.watch<AppState>();
+    final catalog = context.watch<CatalogState>();
+    final isMember = context.select<AppState, bool>((s) => s.activeConnectSubscription != null);
+    final guest = context.select<AppState, bool>((s) => s.isGuestGuideMode);
+    final primaryGymId = context.select<AppState, String?>((s) => s.primaryGymId);
+    final primaryGymName = context.select<AppState, String?>((s) => s.primaryGymName);
+    final planName = context.select<AppState, String?>(
+      (s) => s.activeConnectSubscription?.planName,
+    );
+    final blockOnLocation = location.loading && location.usingCurrentLocation && !catalog.isReady;
     final allAssociates = _associates(location);
     if (_listCityFilter != location.listCityFilter) {
       _listCityFilter = location.listCityFilter;
@@ -224,15 +232,15 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
     }
     final associates = allAssociates.take(_visibleCount).toList();
     final hasMore = _visibleCount < allAssociates.length;
-    final isMember = appState.activeConnectSubscription != null;
-    final guest = appState.isGuestGuideMode;
-    final primaryGym = _primaryGym(appState);
+    final primaryGym = primaryGymId != null ? _repository!.gymById(primaryGymId) : null;
 
-    final listTitle = location.loading
+    final listTitle = blockOnLocation
         ? 'Buscando unidades…'
-        : allAssociates.isEmpty
-            ? 'Nenhum resultado'
-            : '${allAssociates.length} unidades perto de você';
+        : location.loading && location.usingCurrentLocation
+            ? '${allAssociates.length} unidades (atualizando distâncias…)'
+            : allAssociates.isEmpty
+                ? 'Nenhum resultado'
+                : '${allAssociates.length} unidades perto de você';
 
     final mapCenter = location.mapCenter;
     final mappableGyms = _mappableGyms(allAssociates);
@@ -240,7 +248,7 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
       _ensureMapGymsSeed(location, mappableGyms);
     }
     final mapGyms = _viewMode == ExploreViewMode.map ? _mapGyms : mappableGyms;
-    final sectionSubtitle = location.loading
+    final sectionSubtitle = blockOnLocation
         ? null
         : _viewMode == ExploreViewMode.map
             ? 'Toque em um pin para abrir a unidade'
@@ -266,17 +274,17 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.pageX),
           child: HomeQuickActionsPanel(
-            homeGymName: primaryGym?.name ?? appState.primaryGymName,
+            homeGymName: primaryGym?.name ?? primaryGymName,
             actions: [
               HomeQuickAction(
                 icon: Icons.qr_code_scanner_rounded,
                 label: 'Check-in',
-                onTap: () => _openCheckIn(appState),
+                onTap: () => _openCheckInFromContext(planName),
               ),
               HomeQuickAction(
                 icon: Icons.wallet_outlined,
                 label: 'Plano',
-                onTap: () => appState.openPlanTab(),
+                onTap: () => context.read<AppState>().openPlanTab(),
               ),
               HomeQuickAction(
                 icon: Icons.person_outline_rounded,
@@ -330,7 +338,7 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ...headerChildren,
-          if (!location.loading && allAssociates.isEmpty && mapGyms.isEmpty)
+          if (!blockOnLocation && allAssociates.isEmpty && mapGyms.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.pageX),
               child: MovlyEmptyState(
@@ -340,7 +348,7 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
                 onAction: _hasActiveFilters ? _clearAllFilters : () => _onRefresh(),
               ),
             )
-          else if (location.loading)
+          else if (blockOnLocation)
             const Expanded(
               child: Center(
                 child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onLime),
@@ -391,7 +399,7 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
         padding: EdgeInsets.only(bottom: ConnectBottomNav.scrollBottomPadding(context)),
         children: [
           ...headerChildren,
-          if (!location.loading && allAssociates.isEmpty)
+          if (!blockOnLocation && allAssociates.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.pageX),
               child: MovlyEmptyState(
@@ -403,7 +411,7 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
                     : () => _onRefresh(),
               ),
             )
-          else if (location.loading)
+          else if (blockOnLocation)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 48),
               child: Center(

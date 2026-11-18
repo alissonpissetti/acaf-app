@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../branding/movly_brand.dart';
-import '../screens/user_account_screen.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import 'brand_logo.dart';
+import '../screens/member_login_screen.dart';
 import 'company_code_entry_sheet.dart';
+import 'movly_account_header_button.dart';
 
 /// Topo da home — **chartreuse** como no manual movly.app (cliente final).
 class MovlyHomeHeader extends StatelessWidget {
@@ -15,7 +16,7 @@ class MovlyHomeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final guest = context.watch<AppState>().isGuestGuideMode;
+    final guest = context.select<AppState, bool>((s) => s.isGuestGuideMode);
 
     return ColoredBox(
       color: AppColors.lime,
@@ -39,18 +40,21 @@ class MovlyHomeHeader extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        if (guest)
+                        if (guest) ...[
+                          _HeaderIconButton(
+                            icon: Icons.login_rounded,
+                            tooltip: 'Entrar',
+                            onTap: () => MemberLoginScreen.open(context),
+                          ),
+                          const SizedBox(width: 8),
                           _HeaderIconButton(
                             icon: Icons.vpn_key_outlined,
-                            tooltip: 'Cadastrar',
+                            tooltip: 'Cadastrar com código',
                             onTap: () => openCompanyEnrollmentFlow(context),
-                          )
-                        else ...[
-                          _HeaderIconButton(
-                            icon: Icons.person_outline_rounded,
-                            tooltip: 'Minha conta',
-                            onTap: () => UserAccountScreen.open(context),
                           ),
+                        ]
+                        else ...[
+                          MovlyAccountHeaderButton.onLime(),
                           const SizedBox(width: 8),
                           _HeaderIconButton(
                             icon: Icons.notifications_none_rounded,

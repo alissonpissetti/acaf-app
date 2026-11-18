@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/gym.dart';
 import '../state/app_state.dart';
+import '../state/catalog_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import '../widgets/daily_pass_qr_view.dart';
@@ -20,17 +21,44 @@ class PurchaseSuccessScreen extends StatelessWidget {
   final PurchaseType type;
   final String? planName;
 
+  String _unitName(AppState appState) {
+    final fromGym = gym.name.trim();
+    if (fromGym.isNotEmpty) return fromGym;
+    final sub = appState.activeGymSubscription;
+    if (sub != null && sub.gymId == gym.id) {
+      return sub.gymName.trim();
+    }
+    return 'sua unidade';
+  }
+
+  String _networkName(CatalogState catalog) {
+    final network = catalog.repository.networkById(gym.networkId);
+    final name = network?.name.trim();
+    if (name != null && name.isNotEmpty) return name;
+    return '';
+  }
+
+  String _subscriptionMessage(String networkName, String unitName) {
+    if (networkName.isNotEmpty) {
+      return 'Você assinou a $networkName, unidade $unitName.';
+    }
+    return 'Você assinou a unidade $unitName.';
+  }
+
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
+    final catalog = context.watch<CatalogState>();
     final isDaily = type == PurchaseType.dailyPass;
     final dailyItem = isDaily ? appState.activeDailyPassForGym(gym.id) : null;
     final code = dailyItem?.checkInCode;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final unitName = _unitName(appState);
+    final networkName = _networkName(catalog);
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(title: const Text('Tudo certo!')),
+      appBar: AppBar(title: const Text('Obrigado!')),
       body: ListView(
         padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomInset),
         children: [
@@ -43,15 +71,24 @@ class PurchaseSuccessScreen extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            isDaily ? 'Diária confirmada' : 'Assinatura ativa',
+            isDaily ? 'Diária confirmada' : _subscriptionMessage(networkName, unitName),
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.headlineSmall,
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontSize: isDaily ? null : 20,
+                  fontWeight: FontWeight.w600,
+                ),
           ),
           const SizedBox(height: 8),
           Text(
             isDaily
-                ? 'Use o QR abaixo para check-in em ${gym.name}. Você pode reabri-lo a qualquer momento hoje.'
-                : 'Plano $planName em ${gym.name}.',
+                ? (networkName.isNotEmpty
+                    ? 'Use o QR abaixo na $networkName, unidade $unitName. '
+                        'Você pode reabri-lo a qualquer momento hoje.'
+                    : 'Use o QR abaixo para check-in em $unitName. '
+                        'Você pode reabri-lo a qualquer momento hoje.')
+                : (planName != null && planName!.trim().isNotEmpty)
+                    ? 'Plano ${planName!.trim()}'
+                    : 'Sua assinatura está ativa.',
             textAlign: TextAlign.center,
             style: AppTypography.bodyMuted,
           ),

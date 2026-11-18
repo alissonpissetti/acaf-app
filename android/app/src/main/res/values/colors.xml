@@ -2,4 +2,5 @@
 <resources>
     <color name="movly_lime">#CBF74F</color>
     <color name="movly_surface_muted">#F4FAE8</color>
+	<color name="ic_launcher_background">#CBF74F</color>
 </resources>

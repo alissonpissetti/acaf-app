@@ -5,6 +5,7 @@ enum CompanyCodeEntryChoice {
   exploreOnly,
   savedCode,
   openEnrollment,
+  openLogin,
 }
 
 /// Código da empresa salvo localmente antes/durante o cadastro (não substitui validação na API).

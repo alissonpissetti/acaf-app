@@ -13,6 +13,7 @@ import 'user_account_screen.dart';
 import '../widgets/connect_bottom_nav.dart';
 import '../widgets/movly_tab_header.dart';
 import '../widgets/connect_primary_button.dart';
+import '../widgets/subscribed_plan_overview_card.dart';
 
 class MyPlanScreen extends StatelessWidget {
   const MyPlanScreen({super.key});
@@ -85,8 +86,12 @@ class _MyPlanContentState extends State<_MyPlanContent> {
                   ),
                 ),
               if (enrollment != null) const SizedBox(height: AppSpacing.block),
-              if (activeConnect != null) ...[
-                _ActiveConnectPlanCard(subscription: activeConnect),
+              if (activeConnect != null || gymSub != null) ...[
+                SubscribedPlanOverviewCard(
+                  connect: activeConnect,
+                  gymSub: gymSub,
+                  compact: true,
+                ),
                 const SizedBox(height: AppSpacing.block),
               ],
               const _ConnectPlanRulesBanner(),
@@ -133,27 +138,6 @@ class _MyPlanContentState extends State<_MyPlanContent> {
                   onPressed: _changingPlan
                       ? null
                       : () => _confirmPlanChange(context, activeConnect, selectedId),
-                ),
-              ],
-              if (gymSub != null) ...[
-                const SizedBox(height: AppSpacing.section),
-                Text('Plano na unidade', style: AppTypography.sectionTitle),
-                const SizedBox(height: AppSpacing.item),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(gymSub.gymName, style: AppTypography.cardTitle.copyWith(fontSize: 15)),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${gymSub.planName} · R\$ ${gymSub.pricePerMonth.toStringAsFixed(2)}/mês',
-                          style: AppTypography.bodyMuted,
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
               ],
               if (dailyPasses.isNotEmpty) ...[
@@ -272,50 +256,6 @@ class _MyPlanContentState extends State<_MyPlanContent> {
               : 'Plano atualizado. Sem cobrança adicional neste ciclo.',
         ),
         behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-}
-
-class _ActiveConnectPlanCard extends StatelessWidget {
-  const _ActiveConnectPlanCard({required this.subscription});
-
-  final ActiveConnectSubscription subscription;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      color: AppColors.orangeSoft,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.workspace_premium_rounded, color: AppColors.orange, size: 22),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Plano app ativo',
-                    style: AppTypography.cardTitle.copyWith(fontSize: 14),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(subscription.planName, style: AppTypography.cardTitle.copyWith(fontSize: 15)),
-            Text(
-              'R\$ ${subscription.pricePerMonth.toStringAsFixed(2)}/mês · débito recorrente',
-              style: AppTypography.bodyMuted,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${subscription.cardBrand} · final ${subscription.cardLastFour}',
-              style: AppTypography.caption,
-            ),
-          ],
-        ),
       ),
     );
   }

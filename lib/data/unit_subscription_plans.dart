@@ -175,10 +175,16 @@ String _descriptionFor(
   List<String> unitModalities,
   UnitPlanSpec spec,
 ) {
+  if (connect.description.trim().isNotEmpty) {
+    return connect.description.trim();
+  }
   if (scoped.isEmpty) {
     return 'Oferta ${connect.tierShortName} configurada nesta unidade.';
   }
-  return scoped.join(', ');
+  final n = scoped.length;
+  return n == 1
+      ? 'Inclui 1 modalidade nesta unidade.'
+      : 'Inclui $n modalidades nesta unidade.';
 }
 
 List<String> _benefitsFor(
@@ -187,7 +193,6 @@ List<String> _benefitsFor(
   List<String> unitModalities,
 ) {
   return <String>[
-    if (scoped.isNotEmpty) 'Modalidades: ${scoped.join(', ')}',
     '1 check-in/dia nesta unidade',
     'Tier ${connect.tierShortName}',
   ];
@@ -215,7 +220,14 @@ int connectPlanTierIndex(String connectPlanId) {
   return connect_plans.connectPlanTierIndex(connectPlanId);
 }
 
-/// Planos da unidade que o associado pode **contratar** (tier Connect dele ou mais barato).
+/// Planos da unidade visíveis/contratáveis com o tier Movly atual (igual ou inferior).
+List<SubscriptionPlan> unitPlansVisibleForUser(
+  List<SubscriptionPlan> unitPlans,
+  String? userConnectPlanId,
+) =>
+    eligibleUnitPlansForConnect(unitPlans, userConnectPlanId);
+
+/// Planos da unidade que o associado pode **contratar** (tier Movly dele ou mais barato).
 List<SubscriptionPlan> eligibleUnitPlansForConnect(
   List<SubscriptionPlan> unitPlans,
   String? userConnectPlanId,

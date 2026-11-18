@@ -47,7 +47,11 @@ class FinancialScreen extends StatelessWidget {
               ],
               const _SectionTitle('Forma de cobrança'),
               const SizedBox(height: AppSpacing.item),
-              SavedPaymentCardsSection(cards: appState.savedCards),
+              SavedPaymentCardsSection(
+                cards: appState.savedCards,
+                billingCardLastFour: appState.activeConnectSubscription?.cardLastFour,
+                hasConnectSubscription: appState.activeConnectSubscription != null,
+              ),
               const SizedBox(height: AppSpacing.section),
               const _SectionTitle('Extrato'),
               const SizedBox(height: AppSpacing.item),

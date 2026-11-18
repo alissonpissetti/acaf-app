@@ -5,6 +5,7 @@ import '../services/pending_company_code_store.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../screens/member_login_screen.dart';
 import 'company_code_entry_sheet.dart';
 import 'connect_primary_button.dart';
 
@@ -45,6 +46,11 @@ class _AppEntryGateState extends State<AppEntryGate> {
 
     if (choice == CompanyCodeEntryChoice.openEnrollment) {
       await openCompanyEnrollmentFlow(context);
+    }
+
+    if (choice == CompanyCodeEntryChoice.openLogin) {
+      if (!mounted) return;
+      await MemberLoginScreen.open(context);
     }
 
     if (!mounted) return;
@@ -99,15 +105,21 @@ class _GuestGuideBanner extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 hasPending
-                    ? 'Código salvo. Conclua o cadastro para comprar planos e usar sua conta.'
-                    : 'Explore academias livremente. Para benefício corporativo, informe o código da empresa.',
+                    ? 'Código salvo. Entre na sua conta ou conclua o cadastro para comprar planos.'
+                    : 'Explore academias livremente. Já tem conta Movly? Entre com login e senha.',
                 style: AppTypography.caption,
               ),
               const SizedBox(height: 10),
               ConnectPrimaryButton(
-                label: hasPending ? 'Concluir cadastro' : 'Cadastrar com código da empresa',
-                icon: Icons.vpn_key_rounded,
+                label: 'Entrar na minha conta',
+                icon: Icons.login_rounded,
+                onPressed: () => MemberLoginScreen.open(context),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
                 onPressed: () => openCompanyEnrollmentFlow(context),
+                icon: Icon(hasPending ? Icons.verified_user_outlined : Icons.vpn_key_rounded),
+                label: Text(hasPending ? 'Concluir cadastro' : 'Cadastrar com código da empresa'),
               ),
             ],
           ),

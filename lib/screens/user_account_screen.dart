@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -13,11 +14,16 @@ import '../theme/app_typography.dart';
 import '../widgets/account_empty_panel.dart';
 import '../widgets/biometric_settings_tile.dart';
 import '../widgets/billing_statement_section.dart';
+import '../widgets/check_in_history_section.dart';
 import '../widgets/connect_bottom_nav.dart';
 import '../widgets/movly_tab_header.dart';
 import '../widgets/connect_primary_button.dart';
 import '../widgets/saved_payment_cards_section.dart';
+import '../widgets/subscribed_plan_overview_card.dart';
+import '../widgets/member_profile_avatar.dart';
+import '../utils/profile_avatar_picker.dart';
 import 'connect_plan_checkout_screen.dart';
+import 'member_login_screen.dart';
 import 'daily_pass_qr_screen.dart';
 import 'my_reservations_screen.dart';
 
@@ -70,7 +76,15 @@ class _UserAccountScreenState extends State<UserAccountScreen> {
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: ConnectBottomNav.listPadding(context, top: 8),
                     children: [
-                    _ProfileSummary(enrollment: appState.companyEnrollment),
+                    _AccountIdentitySection(appState: appState),
+                    const SizedBox(height: AppSpacing.section),
+                    _ProfileSummary(
+                      enrollment: appState.companyEnrollment,
+                      avatarPath: appState.profileAvatarPath,
+                      avatarUrl: appState.profileAvatarRemoteUrl,
+                      avatarRevision: appState.profileAvatarRevision,
+                      memberName: appState.memberUser?.name,
+                    ),
                     const SizedBox(height: AppSpacing.section),
                     _SectionTitle('Segurança'),
                     const SizedBox(height: AppSpacing.item),
@@ -92,13 +106,21 @@ class _UserAccountScreenState extends State<UserAccountScreen> {
                       _PrimaryGymSection(primary: appState.primaryGym!),
                     ],
                     const SizedBox(height: AppSpacing.section),
+                    _SectionTitle('Histórico de check-ins'),
+                    const SizedBox(height: AppSpacing.item),
+                    CheckInHistorySection(items: appState.checkInHistory),
+                    const SizedBox(height: AppSpacing.section),
                     _SectionTitle('Carteira'),
                     const SizedBox(height: AppSpacing.item),
                     _WalletSection(items: appState.wallet),
                     const SizedBox(height: AppSpacing.section),
                     _SectionTitle('Cartões cadastrados'),
                     const SizedBox(height: AppSpacing.item),
-                    SavedPaymentCardsSection(cards: appState.savedCards),
+                    SavedPaymentCardsSection(
+                      cards: appState.savedCards,
+                      billingCardLastFour: appState.activeConnectSubscription?.cardLastFour,
+                      hasConnectSubscription: appState.activeConnectSubscription != null,
+                    ),
                     const SizedBox(height: AppSpacing.section),
                     _SectionTitle('Extrato financeiro'),
                     const SizedBox(height: AppSpacing.item),
@@ -115,6 +137,12 @@ class _UserAccountScreenState extends State<UserAccountScreen> {
                         onTap: () => MyReservationsScreen.open(context),
                       ),
                     ),
+                    if (kDebugMode) ...[
+                      const SizedBox(height: AppSpacing.section),
+                      _SectionTitle('Desenvolvedor'),
+                      const SizedBox(height: AppSpacing.item),
+                      const _DevResetLocalDataTile(),
+                    ],
                     const SizedBox(height: AppSpacing.section),
                   ],
                   ),
@@ -123,6 +151,50 @@ class _UserAccountScreenState extends State<UserAccountScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DevResetLocalDataTile extends StatelessWidget {
+  const _DevResetLocalDataTile();
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: AppColors.surfaceMuted,
+      child: ListTile(
+        leading: const Icon(Icons.delete_sweep_rounded, color: AppColors.error),
+        title: const Text('Limpar dados locais'),
+        subtitle: const Text(
+          'Apaga SharedPreferences, secure storage e cache de onboarding. '
+          'Somente em debug — simula usuário novo no simulador.',
+        ),
+        onTap: () async {
+          final confirm = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Zerar dados do app?'),
+              content: const Text(
+                'Você perderá sessão, código corporativo pendente, plano em cache '
+                'e preferências locais neste dispositivo.',
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+                TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Limpar tudo')),
+              ],
+            ),
+          );
+          if (confirm != true || !context.mounted) return;
+          await context.read<AppState>().clearLocalSession(devSimulatorFullWipe: true);
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Dados locais apagados. O app está como um usuário novo.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        },
       ),
     );
   }
@@ -159,29 +231,117 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
+class _AccountIdentitySection extends StatelessWidget {
+  const _AccountIdentitySection({required this.appState});
+
+  final AppState appState;
+
+  @override
+  Widget build(BuildContext context) {
+    final user = appState.memberUser;
+    if (user == null) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Conta Movly', style: AppTypography.cardTitle.copyWith(fontSize: 15)),
+              const SizedBox(height: 6),
+              Text(
+                'Entre ou crie uma conta para manter plano, academia principal e extrato sincronizados.',
+                style: AppTypography.bodyMuted,
+              ),
+              const SizedBox(height: 12),
+              ConnectPrimaryButton(
+                label: 'Entrar ou criar conta',
+                icon: Icons.login_rounded,
+                onPressed: () => MemberLoginScreen.open(context),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Card(
+      child: ListTile(
+        leading: MemberProfileAvatar(
+          displayName: user.name,
+          imagePath: appState.profileAvatarPath,
+          imageUrl: appState.profileAvatarRemoteUrl,
+          imageRevision: appState.profileAvatarRevision,
+          radius: 24,
+          showEditHint: true,
+          onTap: () => ProfileAvatarPicker.startFromAccount(context),
+        ),
+        title: Text(user.name, style: AppTypography.cardTitle.copyWith(fontSize: 15)),
+        subtitle: Text(
+          '${user.email}\nToque na foto para alterar',
+          style: AppTypography.caption,
+        ),
+        isThreeLine: true,
+        trailing: TextButton(
+          onPressed: () async {
+            final confirm = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Sair da conta?'),
+                content: const Text(
+                  'Seu plano continua ativo no servidor. Você pode entrar de novo a qualquer momento.',
+                ),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+                  TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sair')),
+                ],
+              ),
+            );
+            if (confirm == true && context.mounted) {
+              await context.read<AppState>().logoutMember();
+            }
+          },
+          child: const Text('Sair'),
+        ),
+      ),
+    );
+  }
+
+}
+
 class _ProfileSummary extends StatelessWidget {
-  const _ProfileSummary({required this.enrollment});
+  const _ProfileSummary({
+    required this.enrollment,
+    required this.avatarPath,
+    required this.avatarUrl,
+    required this.avatarRevision,
+    required this.memberName,
+  });
 
   final CompanyEnrollment? enrollment;
+  final String? avatarPath;
+  final String? avatarUrl;
+  final int avatarRevision;
+  final String? memberName;
 
   @override
   Widget build(BuildContext context) {
     final label = enrollment?.collaboratorLabel ?? 'Colaborador';
     final company = enrollment?.companyName ?? 'Empresa não vinculada';
     final code = enrollment?.code;
+    final avatarName = memberName ?? label;
 
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Row(
           children: [
-            CircleAvatar(
+            MemberProfileAvatar(
+              displayName: avatarName,
+              imagePath: avatarPath,
+              imageUrl: avatarUrl,
+              imageRevision: avatarRevision,
               radius: 26,
-              backgroundColor: AppColors.orangeSoft,
-              child: Text(
-                _initials(label),
-                style: AppTypography.cardTitle.copyWith(color: AppColors.orangeDark, fontSize: 16),
-              ),
+              onTap: memberName != null ? () => ProfileAvatarPicker.startFromAccount(context) : null,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -200,10 +360,6 @@ class _ProfileSummary extends StatelessWidget {
     );
   }
 
-  static String _initials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).take(2);
-    return parts.map((p) => p[0].toUpperCase()).join();
-  }
 }
 
 class _PrimaryGymSection extends StatelessWidget {
@@ -213,12 +369,7 @@ class _PrimaryGymSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = !primary.hasStartedCheckIns
-        ? 'Aguardando o primeiro check-in nesta unidade.'
-        : primary.canChangeToAnotherGym
-            ? '${primary.checkInsSinceFirst} check-ins · você pode trocar de academia principal.'
-            : '${primary.checkInsSinceFirst} check-ins · faltam ${primary.remainingCheckInsBeforeChange} '
-                'para liberar a troca.';
+    final status = primary.switchProgressLabel;
 
     return Card(
       child: Padding(
@@ -272,51 +423,16 @@ class _SubscribedPlanSection extends StatelessWidget {
 
     return Column(
       children: [
-        if (connect != null)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.hub_rounded, color: AppColors.orange, size: 22),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text('Assinatura', style: AppTypography.cardTitle.copyWith(fontSize: 14)),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: AppColors.orangeSoft,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text('Ativo', style: AppTypography.label.copyWith(color: AppColors.orangeDark)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(connect!.planName, style: AppTypography.cardTitle.copyWith(fontSize: 16)),
-                  Text(
-                    'R\$ ${connect!.pricePerMonth.toStringAsFixed(2)}/mês · desde ${_formatDate(connect!.since)}',
-                    style: AppTypography.bodyMuted,
-                  ),
-                  Text(
-                    'Cobrança no ${connect!.cardBrand} final ${connect!.cardLastFour}',
-                    style: AppTypography.caption,
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: () {
-                      context.read<AppState>().openPlanTab();
-                      Navigator.of(context).popUntil((r) => r.isFirst);
-                    },
-                    child: const Text('Alterar plano'),
-                  ),
-                ],
-              ),
-            ),
+        if (connect != null || gymSub != null)
+          SubscribedPlanOverviewCard(
+            connect: connect,
+            gymSub: gymSub,
+            onChangePlan: connect != null
+                ? () {
+                    context.read<AppState>().openPlanTab();
+                    Navigator.of(context).popUntil((r) => r.isFirst);
+                  }
+                : null,
           ),
         if (pendingPlanId != null && connect == null) ...[
           Card(
@@ -343,26 +459,6 @@ class _SubscribedPlanSection extends StatelessWidget {
                         ),
                       );
                     },
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-        if (gymSub != null) ...[
-          if (connect != null) const SizedBox(height: AppSpacing.item),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Plano na unidade', style: AppTypography.caption),
-                  const SizedBox(height: 4),
-                  Text(gymSub!.gymName, style: AppTypography.cardTitle.copyWith(fontSize: 15)),
-                  Text(
-                    '${gymSub!.planName} · R\$ ${gymSub!.pricePerMonth.toStringAsFixed(2)}/mês',
-                    style: AppTypography.bodyMuted,
                   ),
                 ],
               ),

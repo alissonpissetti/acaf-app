@@ -142,22 +142,22 @@ abstract final class MovlyTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         height: 64,
-        backgroundColor: AppColors.surface,
-        indicatorColor: AppColors.limeSoft,
+        backgroundColor: AppColors.primary,
+        indicatorColor: const Color(0x33FFFFFF),
         overlayColor: WidgetStateProperty.all(Colors.transparent),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return GoogleFonts.figtree(
             fontSize: 11,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected ? AppColors.primary : AppColors.textMuted,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+            color: selected ? Colors.white : const Color(0xA6FFFFFF),
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
             size: 22,
-            color: selected ? AppColors.primary : AppColors.textMuted,
+            color: selected ? Colors.white : const Color(0xB3FFFFFF),
           );
         }),
       ),

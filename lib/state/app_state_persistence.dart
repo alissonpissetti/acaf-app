@@ -124,6 +124,8 @@ class AppStateSnapshot {
                 'companyName': enrollment!.companyName,
                 'code': enrollment!.code,
                 'collaboratorLabel': enrollment!.collaboratorLabel,
+                'collaboratorCpf': enrollment!.collaboratorCpf,
+                'collaboratorEmail': enrollment!.collaboratorEmail,
               },
         'activeConnect': activeConnect == null
             ? null
@@ -134,6 +136,9 @@ class AppStateSnapshot {
                 'since': activeConnect!.since.toIso8601String(),
                 'cardBrand': activeConnect!.cardBrand,
                 'cardLastFour': activeConnect!.cardLastFour,
+                if (activeConnect!.apiHolderName != null &&
+                    activeConnect!.apiHolderName!.trim().isNotEmpty)
+                  'apiHolderName': activeConnect!.apiHolderName!.trim(),
               },
         'activeGymSubscription': activeGymSubscription == null
             ? null
@@ -153,6 +158,7 @@ class AppStateSnapshot {
                 'chosenAt': primaryGym!.chosenAt.toIso8601String(),
                 'firstCheckInAt': primaryGym!.firstCheckInAt?.toIso8601String(),
                 'checkInsSinceFirst': primaryGym!.checkInsSinceFirst,
+                'minCheckInsToChange': primaryGym!.minCheckInsToChange,
               },
         'wallet': wallet
             .map(
@@ -168,19 +174,7 @@ class AppStateSnapshot {
               },
             )
             .toList(),
-        'savedCards': savedCards
-            .map(
-              (c) => {
-                'id': c.id,
-                'brand': c.brand,
-                'lastFour': c.lastFour,
-                'holderName': c.holderName,
-                'expiryLabel': c.expiryLabel,
-                'addedAt': c.addedAt.toIso8601String(),
-                'isDefault': c.isDefault,
-              },
-            )
-            .toList(),
+        'savedCards': const <Map<String, dynamic>>[],
         'billingEntries': billingEntries
             .map(
               (b) => {
@@ -206,6 +200,8 @@ class AppStateSnapshot {
         companyName: e['companyName'] as String,
         code: e['code'] as String,
         collaboratorLabel: e['collaboratorLabel'] as String?,
+        collaboratorCpf: e['collaboratorCpf'] as String?,
+        collaboratorEmail: e['collaboratorEmail'] as String?,
       );
     }
 
@@ -219,6 +215,7 @@ class AppStateSnapshot {
         since: DateTime.parse(ac['since'] as String),
         cardBrand: ac['cardBrand'] as String,
         cardLastFour: ac['cardLastFour'] as String,
+        apiHolderName: ac['apiHolderName'] as String?,
       );
     }
 
@@ -246,6 +243,7 @@ class AppStateSnapshot {
             ? DateTime.parse(pg['firstCheckInAt'] as String)
             : null,
         checkInsSinceFirst: pg['checkInsSinceFirst'] as int? ?? 0,
+        minCheckInsToChange: pg['minCheckInsToChange'] as int?,
       );
     }
 
@@ -276,24 +274,8 @@ class AppStateSnapshot {
       }
     }
 
-    final savedCards = <SavedPaymentCard>[];
-    final cardsRaw = json['savedCards'];
-    if (cardsRaw is List) {
-      for (final item in cardsRaw) {
-        if (item is! Map<String, dynamic>) continue;
-        savedCards.add(
-          SavedPaymentCard(
-            id: item['id'] as String,
-            brand: item['brand'] as String,
-            lastFour: item['lastFour'] as String,
-            holderName: item['holderName'] as String,
-            expiryLabel: item['expiryLabel'] as String,
-            addedAt: DateTime.parse(item['addedAt'] as String),
-            isDefault: item['isDefault'] as bool? ?? false,
-          ),
-        );
-      }
-    }
+    // Cartões vêm só da API (token Asaas no servidor); não restaurar cache local antigo.
+    const savedCards = <SavedPaymentCard>[];
 
     final billingEntries = <BillingEntry>[];
     final billingRaw = json['billingEntries'];

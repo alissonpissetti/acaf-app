@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../screens/user_account_screen.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import 'movly_account_header_button.dart';
 
 /// Cabeçalho simples para abas internas (ex.: Minha conta).
 class MovlyTabHeader extends StatelessWidget {
@@ -49,13 +49,9 @@ class MovlyTabHeader extends StatelessWidget {
                     ),
                   ),
                   trailing ??
-                      IconButton(
-                        onPressed: () => UserAccountScreen.open(context),
-                        style: IconButton.styleFrom(
-                          backgroundColor: AppColors.surfaceMuted,
-                        ),
-                        icon: const Icon(Icons.person_outline_rounded),
-                        tooltip: 'Perfil',
+                      const MovlyAccountHeaderButton(
+                        backgroundColor: AppColors.surfaceMuted,
+                        padding: 4,
                       ),
                 ],
               ),

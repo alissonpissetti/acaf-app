@@ -45,6 +45,10 @@
 	<string>O aplicativo usa sua localização para ordenar unidades próximas no Explorar e para confirmar check-in na academia.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>O movly usa Face ID para desbloquear o app e proteger seus dados de plano e check-in.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>O Movly usa suas fotos para definir a imagem do seu perfil.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>O Movly usa a câmera para tirar a foto do seu perfil.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

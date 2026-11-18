@@ -270,12 +270,21 @@ class _DailyPassCheckoutScreenState extends State<DailyPassCheckoutScreen> {
           cardBrand = inferCardBrand(digits);
           cardLastFour = digits.substring(digits.length - 4);
           paymentLabel = '$cardBrand final $cardLastFour';
-          appState.registerPaymentCard(
-            brand: cardBrand,
-            lastFour: cardLastFour,
-            holderName: _nameController.text.trim(),
-            expiryLabel: _expiryController.text.trim(),
-          );
+          if (appState.isLoggedIn) {
+            final saveError = await appState.tryAddPaymentCard(
+              cardNumber: digits,
+              cardHolderName: _nameController.text.trim(),
+              expiryLabel: _expiryController.text.trim(),
+              cvv: _cvvController.text.trim(),
+              brand: cardBrand,
+              useForSubscription: false,
+            );
+            if (saveError != null && context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(saveError), behavior: SnackBarBehavior.floating),
+              );
+            }
+          }
         }
     }
 

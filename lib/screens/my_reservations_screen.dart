@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import '../widgets/connect_page_header.dart';
+import '../widgets/movly_empty_state.dart';
 
 class MyReservationsScreen extends StatefulWidget {
   const MyReservationsScreen({super.key});
@@ -81,11 +82,19 @@ class _MyReservationsScreenState extends State<MyReservationsScreen> {
                 : _reservations.isEmpty
                     ? Center(
                         child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Text(
-                            'Você ainda não possui reservas de aula.',
-                            textAlign: TextAlign.center,
-                            style: AppTypography.bodyMuted,
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: MovlyEmptyState(
+                            illustration: const MovlyEmptyIllustration(
+                              icon: Icons.event_available_rounded,
+                            ),
+                            title: 'Nenhuma reserva ainda',
+                            message:
+                                'Quando você reservar uma aula em uma unidade parceira, ela aparece aqui.',
+                            actionLabel: 'Explorar unidades',
+                            onAction: () {
+                              context.read<AppState>().openGuideTab();
+                              Navigator.of(context).popUntil((route) => route.isFirst);
+                            },
                           ),
                         ),
                       )

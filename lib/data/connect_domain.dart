@@ -8,30 +8,78 @@ class ConnectDomain {
   ConnectDomain._({
     required this.schemaVersion,
     required this.dailyFeePercent,
+    required this.checkInMaxRadiusKm,
+    required this.gymSwitchMinCheckinsAtUnit,
     required this.connectPlans,
     required this.modalityCatalog,
   });
 
+  static const double defaultCheckInMaxRadiusKm = 1;
+  static const int defaultGymSwitchMinCheckinsAtUnit = 12;
+
   final int schemaVersion;
   final double dailyFeePercent;
+  final double checkInMaxRadiusKm;
+  final int gymSwitchMinCheckinsAtUnit;
   final List<ConnectDomainPlan> connectPlans;
   final List<String> modalityCatalog;
 
   static ConnectDomain? _cache;
 
-  static Future<ConnectDomain> load({ConnectApi? api}) async {
-    if (_cache != null) return _cache!;
+  /// Raio configurado na API (fallback 1 km se o domínio ainda não carregou).
+  static double get checkInMaxRadiusKmOrDefault => _cache?.checkInMaxRadiusKm ?? defaultCheckInMaxRadiusKm;
+
+  /// Mesmo valor — nome explícito: só validação de check-in, não exibição de distância na UI.
+  static double get checkInValidationRadiusKm => checkInMaxRadiusKmOrDefault;
+
+  /// Valor 0 = validação por distância desativada no app.
+  static bool get checkInDistanceEnforced => checkInMaxRadiusKmOrDefault > 0;
+
+  static int get gymSwitchMinCheckinsAtUnitOrDefault =>
+      _cache?.gymSwitchMinCheckinsAtUnit ?? defaultGymSwitchMinCheckinsAtUnit;
+
+  static String get checkInConfirmHint {
+    if (!checkInDistanceEnforced) {
+      return 'Toque em confirmar para fazer check-in na academia principal.';
+    }
+    final km = checkInMaxRadiusKmOrDefault;
+    final kmLabel = km.toStringAsFixed(1).replaceAll('.', ',');
+    return 'Toque em confirmar quando estiver na academia (dentro de $kmLabel km).';
+  }
+
+  static String get checkInFooterHint {
+    if (!checkInDistanceEnforced) {
+      return 'Check-in na academia principal.';
+    }
+    final km = checkInMaxRadiusKmOrDefault;
+    final kmLabel = km.toStringAsFixed(1).replaceAll('.', ',');
+    return 'Check-in na academia principal, dentro de $kmLabel km, com GPS ativo.';
+  }
+
+  static Future<ConnectDomain> load({ConnectApi? api, bool forceRefresh = false}) async {
+    if (!forceRefresh && _cache != null) return _cache!;
     final client = api ?? ConnectApi();
     final map = await client.fetchDomain();
     if (map == null) {
       throw StateError('Domínio Movly indisponível (fetchDomain sem dados).');
     }
 
+    final checkInGeo = map['checkInGeo'] as Map<String, dynamic>?;
+    final checkInMaxRadiusKm = (map['checkInMaxRadiusKm'] as num?)?.toDouble() ??
+        (checkInGeo?['maxRadiusKm'] as num?)?.toDouble() ??
+        defaultCheckInMaxRadiusKm;
+
+    final rawMinCheckins = (map['gymSwitchMinCheckinsAtUnit'] as num?)?.toInt() ??
+        defaultGymSwitchMinCheckinsAtUnit;
+    final gymSwitchMinCheckinsAtUnit = rawMinCheckins < 0 ? 0 : rawMinCheckins;
+
     final domain = ConnectDomain._(
       schemaVersion: map['schemaVersion'] as int? ?? 1,
       dailyFeePercent: (map['connectFeePercent'] as num?)?.toDouble() ??
           (map['dailyFeePercent'] as num?)?.toDouble() ??
           20,
+      checkInMaxRadiusKm: checkInMaxRadiusKm < 0 ? 0 : checkInMaxRadiusKm,
+      gymSwitchMinCheckinsAtUnit: gymSwitchMinCheckinsAtUnit,
       connectPlans: (map['connectPlans'] as List<dynamic>)
           .map((e) => ConnectDomainPlan.fromJson(e as Map<String, dynamic>))
           .toList(),

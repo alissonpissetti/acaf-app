@@ -30,6 +30,7 @@ class ActiveConnectSubscription {
     required this.since,
     required this.cardBrand,
     required this.cardLastFour,
+    this.apiHolderName,
   });
 
   final String planId;
@@ -38,6 +39,9 @@ class ActiveConnectSubscription {
   final DateTime since;
   final String cardBrand;
   final String cardLastFour;
+
+  /// Titular usado no POST/GET `/connect/*` (MariaDB `holderKey`).
+  final String? apiHolderName;
 }
 
 /// Plano escolhido em uma unidade associada (após fluxo de assinatura).

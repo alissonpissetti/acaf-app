@@ -9,6 +9,7 @@ import '../widgets/brand_logo.dart';
 import '../widgets/movly_tab_header.dart';
 import '../navigation/open_connect_plan_tab.dart';
 import '../widgets/connect_primary_button.dart';
+import '../utils/payment_input_formatters.dart';
 
 /// Onboarding: colaborador informa o código de adesão da empresa.
 class CompanyEnrollmentOnboarding extends StatefulWidget {
@@ -22,7 +23,7 @@ class CompanyEnrollmentOnboarding extends StatefulWidget {
 
 class _CompanyEnrollmentOnboardingState extends State<CompanyEnrollmentOnboarding> {
   final _codeController = TextEditingController();
-  final _nameController = TextEditingController();
+  final _cpfController = TextEditingController();
   String? _error;
   bool _loading = false;
   int _step = 0;
@@ -40,8 +41,21 @@ class _CompanyEnrollmentOnboardingState extends State<CompanyEnrollmentOnboardin
   @override
   void dispose() {
     _codeController.dispose();
-    _nameController.dispose();
+    _cpfController.dispose();
     super.dispose();
+  }
+
+  void _goBack() {
+    if (_step > 0) {
+      setState(() => _step = 0);
+      return;
+    }
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+      return;
+    }
+    context.read<AppState>().openGuideTab();
   }
 
   Future<void> _submitCode() async {
@@ -52,7 +66,7 @@ class _CompanyEnrollmentOnboardingState extends State<CompanyEnrollmentOnboardin
 
     final err = await context.read<AppState>().redeemEnrollmentCode(
           _codeController.text,
-          collaboratorName: _nameController.text,
+          cpf: _cpfController.text,
         );
 
     if (!mounted) return;
@@ -111,10 +125,10 @@ class _CompanyEnrollmentOnboardingState extends State<CompanyEnrollmentOnboardin
                 const SizedBox(height: AppSpacing.block),
                 _InfoCard(
                   icon: Icons.vpn_key_rounded,
-                  title: 'Código de Acesso',
+                  title: 'Código e CPF',
                   body:
-                      'É um código único da empresa (ex.: CODIGODASUAEMPRESA). '
-                      'Sem ele, não é possível escolher o plano corporativo.',
+                      'Use o código de adesão da empresa e o CPF cadastrado pelo RH. '
+                      'Os dois precisam combinar para liberar o benefício.',
                 ),
                 const SizedBox(height: AppSpacing.section),
                 ConnectPrimaryButton(
@@ -122,11 +136,16 @@ class _CompanyEnrollmentOnboardingState extends State<CompanyEnrollmentOnboardin
                   icon: Icons.arrow_forward_rounded,
                   onPressed: () => setState(() => _step = 1),
                 ),
+                const SizedBox(height: AppSpacing.item),
+                TextButton(
+                  onPressed: _goBack,
+                  child: const Text('Voltar'),
+                ),
               ] else ...[
                 Text('Identificação', style: AppTypography.sectionTitle),
                 const SizedBox(height: AppSpacing.tight),
                 Text(
-                  'Informe o código liberado pela sua empresa.',
+                  'Informe o código liberado pela sua empresa e o CPF que o RH cadastrou.',
                   style: AppTypography.bodyMuted,
                 ),
                 const SizedBox(height: AppSpacing.block),
@@ -142,14 +161,15 @@ class _CompanyEnrollmentOnboardingState extends State<CompanyEnrollmentOnboardin
                   ),
                 ),
                 const SizedBox(height: AppSpacing.item),
-                Text('Seu nome (opcional)', style: AppTypography.label.copyWith(color: AppColors.foregroundSecondary)),
+                Text('CPF', style: AppTypography.label.copyWith(color: AppColors.foregroundSecondary)),
                 const SizedBox(height: 6),
                 TextField(
-                  controller: _nameController,
-                  textCapitalization: TextCapitalization.words,
+                  controller: _cpfController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: const [CpfInputFormatter()],
                   decoration: const InputDecoration(
-                    hintText: 'Como no cadastro do RH',
-                    prefixIcon: Icon(Icons.person_outline_rounded),
+                    hintText: '000.000.000-00',
+                    prefixIcon: Icon(Icons.badge_outlined),
                   ),
                 ),
                 if (_error != null) ...[
@@ -164,7 +184,7 @@ class _CompanyEnrollmentOnboardingState extends State<CompanyEnrollmentOnboardin
                 ),
                 const SizedBox(height: AppSpacing.item),
                 TextButton(
-                  onPressed: () => setState(() => _step = 0),
+                  onPressed: _goBack,
                   child: const Text('Voltar'),
                 ),
                 const SizedBox(height: AppSpacing.section),

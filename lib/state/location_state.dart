@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -11,7 +13,9 @@ class LocationState extends ChangeNotifier {
 
   final CatalogState _catalog;
 
-  bool _loading = true;
+  static const Duration _positionTimeout = Duration(seconds: 8);
+
+  bool _loading = false;
   String _currentLocationLabel = '';
   bool _usingCurrentLocation = true;
   SearchArea? _manualArea;
@@ -79,13 +83,16 @@ class LocationState extends ChangeNotifier {
   }
 
   Future<void> resolveNearbyArea() async {
+    final shouldAnnounceLoading = !_loading;
     _loading = true;
-    notifyListeners();
+    if (shouldAnnounceLoading) {
+      notifyListeners();
+    }
 
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
-        _currentLocationLabel = 'Curitiba, PR';
+        _applyLocationFallback('Curitiba, PR');
         _loading = false;
         notifyListeners();
         return;
@@ -98,24 +105,65 @@ class LocationState extends ChangeNotifier {
 
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
-        _currentLocationLabel = 'Curitiba, PR';
+        _applyLocationFallback('Curitiba, PR');
         _loading = false;
         notifyListeners();
         return;
       }
 
-      final position = await Geolocator.getCurrentPosition();
-      _lastLatitude = position.latitude;
-      _lastLongitude = position.longitude;
-      _catalog.repository.applyDistancesFrom(position.latitude, position.longitude);
-      _currentLocationLabel = 'Perto de você';
+      final position = await _resolvePositionWithTimeout();
+      if (position != null) {
+        _lastLatitude = position.latitude;
+        _lastLongitude = position.longitude;
+        _applyDistances(position.latitude, position.longitude);
+        _currentLocationLabel = 'Perto de você';
+      } else {
+        _applyLocationFallback('Curitiba, PR');
+      }
     } catch (e) {
       debugPrint('App: falha ao obter localização: $e');
-      _currentLocationLabel = 'Curitiba, PR';
+      _applyLocationFallback('Curitiba, PR');
     }
 
     _loading = false;
     notifyListeners();
+  }
+
+  void _applyLocationFallback(String label) {
+    _currentLocationLabel = label;
+    final (lat, lng) = CityMapCenters.forCity('Curitiba');
+    _lastLatitude = lat;
+    _lastLongitude = lng;
+    if (_catalog.repository.isLoaded) {
+      _applyDistances(lat, lng);
+    }
+  }
+
+  void _applyDistances(double latitude, double longitude) {
+    _catalog.repository.applyDistancesFrom(latitude, longitude);
+    _catalog.notifyDistancesRecalculated();
+  }
+
+  Future<Position?> _resolvePositionWithTimeout() async {
+    final lastKnown = await Geolocator.getLastKnownPosition();
+    if (lastKnown != null) {
+      final age = DateTime.now().difference(lastKnown.timestamp);
+      if (age <= const Duration(minutes: 30)) {
+        return lastKnown;
+      }
+    }
+
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: _positionTimeout,
+        ),
+      );
+    } on TimeoutException {
+      debugPrint('App: timeout ao obter localização (${_positionTimeout.inSeconds}s).');
+      return lastKnown;
+    }
   }
 
   Future<void> useCurrentLocation() async {
@@ -134,7 +182,7 @@ class LocationState extends ChangeNotifier {
   /// Recalcula distâncias após o catálogo ser recarregado (coordenadas novas na API).
   void refreshDistancesFromCache() {
     if (_lastLatitude == null || _lastLongitude == null) return;
-    _catalog.repository.applyDistancesFrom(_lastLatitude!, _lastLongitude!);
+    _applyDistances(_lastLatitude!, _lastLongitude!);
     notifyListeners();
   }
 

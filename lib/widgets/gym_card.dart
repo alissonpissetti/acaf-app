@@ -418,18 +418,24 @@ class _ModalityStatusChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-
-    return Column(
-      children: [
-        for (var i = 0; i < modalities.length; i++) ...[
-          if (i > 0) const SizedBox(height: 6),
-          _ModalityPlanChip(
-            modality: modalities[i],
-            includedInPlan: _modalityIncludedInUserPlan(appState, gym, modalities[i]),
-          ),
-        ],
+    return Selector<AppState, List<bool>>(
+      selector: (_, appState) => [
+        for (final modality in modalities)
+          _modalityIncludedInUserPlan(appState, gym, modality),
       ],
+      builder: (context, includedFlags, _) {
+        return Column(
+          children: [
+            for (var i = 0; i < modalities.length; i++) ...[
+              if (i > 0) const SizedBox(height: 6),
+              _ModalityPlanChip(
+                modality: modalities[i],
+                includedInPlan: includedFlags[i],
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 

@@ -8,12 +8,20 @@ import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import '../screens/member_check_in_screen.dart';
 
-/// Barra inferior — superfície neutra, seleção em roxo; limão só no indicador.
+/// Barra inferior — fundo roxo Movly; ícones e rótulos brancos.
 class ConnectBottomNav extends StatelessWidget {
   const ConnectBottomNav({super.key});
 
   /// Altura só dos ícones + labels (sem safe area).
   static const _contentHeight = 56.0;
+
+  static const _barBackground = AppColors.primary;
+  static const _barBorder = Color(0x1FFFFFFF);
+  static const _labelSelected = Colors.white;
+  static const _labelUnselected = Color(0xA6FFFFFF);
+  static const _iconSelected = Colors.white;
+  static const _iconUnselected = Color(0xB3FFFFFF);
+  static const _selectionIndicator = Color(0x33FFFFFF);
 
   static double bottomSafe(BuildContext context) =>
       MediaQuery.paddingOf(context).bottom;
@@ -68,8 +76,8 @@ class ConnectBottomNav extends StatelessWidget {
     if (guest) {
       return DecoratedBox(
         decoration: const BoxDecoration(
-          color: AppColors.surface,
-          border: Border(top: BorderSide(color: AppColors.border)),
+          color: _barBackground,
+          border: Border(top: BorderSide(color: _barBorder)),
         ),
         child: SafeArea(
           top: false,
@@ -78,12 +86,12 @@ class ConnectBottomNav extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.explore_rounded, size: 22, color: AppColors.primary),
+                const Icon(Icons.explore_rounded, size: 22, color: _iconSelected),
                 const SizedBox(width: 8),
                 Text(
                   'Guia de academias',
                   style: AppTypography.label.copyWith(
-                    color: AppColors.primary,
+                    color: _labelSelected,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -101,7 +109,7 @@ class ConnectBottomNav extends StatelessWidget {
     final navTheme = NavigationBarThemeData(
       height: _contentHeight,
       backgroundColor: Colors.transparent,
-      indicatorColor: AppColors.limeSoft,
+      indicatorColor: _selectionIndicator,
       overlayColor: WidgetStateProperty.all(Colors.transparent),
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
@@ -110,14 +118,14 @@ class ConnectBottomNav extends StatelessWidget {
           fontSize: 11,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
           height: 1,
-          color: selected ? AppColors.primary : AppColors.textMuted,
+          color: selected ? _labelSelected : _labelUnselected,
         );
       }),
       iconTheme: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
         return IconThemeData(
           size: 22,
-          color: selected ? AppColors.primary : AppColors.textMuted,
+          color: selected ? _iconSelected : _iconUnselected,
         );
       }),
     );
@@ -125,13 +133,13 @@ class ConnectBottomNav extends StatelessWidget {
     // NavigationBar já inclui SafeArea inferior — não somar padding manual (empurrava ícones).
     return DecoratedBox(
       decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.border)),
+        color: _barBackground,
+        border: Border(top: BorderSide(color: _barBorder)),
       ),
       child: Theme(
         data: Theme.of(context).copyWith(navigationBarTheme: navTheme),
         child: NavigationBar(
-          backgroundColor: AppColors.surface,
+          backgroundColor: _barBackground,
           elevation: 0,
           shadowColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,

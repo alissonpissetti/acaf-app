@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../data/connect_domain.dart';
 import '../data/unit_subscription_plans.dart';
 import '../models/gym.dart';
 import '../models/gym_network.dart';
@@ -31,6 +32,7 @@ Widget? gymUnitStickyActions(BuildContext context, Gym gym) {
   final connectSub = appState.activeConnectSubscription;
   final primary = appState.primaryGym;
   final isPrimary = primary?.gymId == gym.id;
+  final primaryChangeBlock = isPrimary ? null : appState.primaryGymChangeBlockReason(gymId: gym.id);
 
   return ConnectStickyActions(
     children: [
@@ -53,7 +55,9 @@ Widget? gymUnitStickyActions(BuildContext context, Gym gym) {
           )
         else
           OutlinedButton.icon(
-            onPressed: () => _onChoosePrimaryGym(context, gym, appState),
+            onPressed: primaryChangeBlock != null
+                ? null
+                : () => _onChoosePrimaryGym(context, gym, appState),
             icon: const Icon(Icons.home_work_outlined, size: 20),
             label: const Text('Escolher como Principal'),
           ),
@@ -78,7 +82,7 @@ void _onChoosePrimaryGym(BuildContext context, Gym gym, AppState appState) async
       content: Text(
         'Confirmar ${gym.name} como sua unidade de referência na plataforma?\n\n'
         'Após o primeiro check-in aqui, serão necessários pelo menos '
-        '${PrimaryGymChoice.minCheckInsToChange} check-ins nesta unidade antes de trocar.',
+        '${ConnectDomain.gymSwitchMinCheckinsAtUnitOrDefault} check-ins nesta unidade antes de trocar.',
       ),
       actions: [
         TextButton(
@@ -124,8 +128,10 @@ List<Widget> gymUnitEnrollmentSections(
   final connectSub = appState.activeConnectSubscription;
   final connectPlan = connectPlanForSubscription(connectSub);
   final allPlans = sortedUnitPlans(gym.plans);
-  final subscribable = eligibleUnitPlansForConnect(gym.plans, connectSub?.planId);
-  final cheapestSubscribable = subscribable.isEmpty ? null : unitPlansFromPrice(subscribable);
+  final visiblePlans = unitPlansVisibleForUser(gym.plans, connectSub?.planId);
+  final gymSub = appState.activeGymSubscription;
+  final hasGymSubHere = gymSub?.gymId == gym.id;
+  final unitSubscribeBlock = hasGymSubHere ? null : appState.unitGymSubscriptionBlockReason(gymId: gym.id);
 
   return [
     if (showDescription) ...gymUnitDescriptionBlocks(gym),
@@ -226,13 +232,15 @@ List<Widget> gymUnitEnrollmentSections(
     else
       GymEnrollmentOptionCard(
         icon: Icons.card_membership_rounded,
-        title: 'Assinatura mensal',
-        subtitle: subscribable.isEmpty
-            ? 'Veja os planos abaixo · faça upgrade do plano para assinar tiers superiores.'
-            : '${allPlans.length} plano${allPlans.length == 1 ? '' : 's'} na unidade · '
-                'assine até seu ${connectPlan?.name ?? 'tier'} · '
-                'desde R\$ ${cheapestSubscribable!.toStringAsFixed(2)}',
-        onTap: subscribable.isEmpty
+        title: 'Plano na unidade',
+        subtitle: visiblePlans.isEmpty
+            ? 'Nenhum plano compatível com seu tier Movly nesta unidade.'
+            : unitSubscribeBlock != null
+                ? unitSubscribeBlock
+                : hasGymSubHere
+                    ? 'Vínculo ativo · ${gymSub!.planName}'
+                    : '${visiblePlans.length} opção${visiblePlans.length == 1 ? '' : 'ões'} no seu tier Movly · sem custo extra',
+        onTap: visiblePlans.isEmpty || unitSubscribeBlock != null
             ? () {}
             : () {
                 Navigator.of(context).push(
@@ -285,8 +293,8 @@ List<Widget> gymUnitEnrollmentSections(
     const SizedBox(height: 6),
     if (connectSub != null && connectPlan != null)
       Text(
-        'Todos os tiers configurados nesta unidade. Você assina até o ${connectPlan.name}; '
-        'planos acima mostram o que libera um upgrade no app.',
+        'Planos liberados pelo seu tier ${connectPlan.name}. '
+        'Cada card mostra as modalidades incluídas nesta unidade.',
         style: AppTypography.bodyMuted.copyWith(fontSize: 13),
       ),
     const SizedBox(height: AppSpacing.item),
@@ -300,44 +308,38 @@ List<Widget> gymUnitEnrollmentSections(
       const _UnitPlansEmptyState(
         message: 'Esta unidade ainda não publicou planos mensais.',
       )
+    else if (visiblePlans.isEmpty)
+      const _UnitPlansEmptyState(
+        message: 'Nenhum plano desta unidade está disponível no seu tier Movly atual.',
+      )
     else
-      ...allPlans.map(
+      ...visiblePlans.map(
         (plan) {
+          final isActiveHere = hasGymSubHere && gymSub!.planId == plan.id;
           final isUserTier = plan.connectPlanId == connectSub.planId;
-          final isUpgrade = isUnitPlanAboveUserConnectTier(plan, connectSub.planId);
-          final canSubscribe = isUnitPlanSubscribable(plan, connectSub.planId);
+          final highlight = isActiveHere || isUserTier;
 
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Material(
-              color: isUserTier
-                  ? AppColors.orangeSoft
-                  : isUpgrade
-                      ? AppColors.surfaceMuted
-                      : AppColors.card,
+              color: highlight ? AppColors.orangeSoft : AppColors.card,
               borderRadius: BorderRadius.circular(12),
               child: InkWell(
-                onTap: isUpgrade
-                    ? () {
-                        openConnectPlanTab(context);
-                      }
-                    : canSubscribe
-                        ? () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => SubscriptionScreen(gym: gym),
-                              ),
-                            );
-                          }
-                        : null,
+                onTap: isActiveHere || unitSubscribeBlock != null
+                    ? null
+                    : () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => SubscriptionScreen(gym: gym),
+                          ),
+                        );
+                      },
                 borderRadius: BorderRadius.circular(12),
                 child: Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isUpgrade ? AppColors.borderStrong : AppColors.border,
-                    ),
+                    border: Border.all(color: AppColors.border),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -355,51 +357,63 @@ List<Widget> gymUnitEnrollmentSections(
                                   plan.name,
                                   style: AppTypography.cardTitle.copyWith(fontSize: 15),
                                 ),
-                                if (isUserTier)
+                                if (isActiveHere)
                                   _UnitPlanBadge(
                                     label: 'Seu plano',
                                     foreground: AppColors.orangeDark,
                                     background: AppColors.orange.withValues(alpha: 0.15),
                                   )
-                                else if (isUpgrade)
+                                else if (isUserTier)
                                   _UnitPlanBadge(
-                                    label: 'Upgrade de plano',
-                                    foreground: AppColors.foregroundSecondary,
-                                    background: AppColors.surface,
+                                    label: 'Seu tier',
+                                    foreground: AppColors.orangeDark,
+                                    background: AppColors.orange.withValues(alpha: 0.15),
                                   ),
                               ],
                             ),
                             const SizedBox(height: 6),
                             Text(plan.description, style: AppTypography.bodyMuted),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Modalidades incluídas',
+                              style: AppTypography.label.copyWith(
+                                color: AppColors.foregroundSecondary,
+                                fontSize: 10,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
                             Text(
                               plan.modalitiesLabel,
                               style: AppTypography.caption.copyWith(
-                                color: isUpgrade ? AppColors.foregroundSecondary : AppColors.orangeDark,
+                                color: AppColors.orangeDark,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            if (isUpgrade) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                'Toque para subir de plano e liberar este tier aqui.',
-                                style: AppTypography.caption.copyWith(
-                                  color: AppColors.orangeDark,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'R\$ ${plan.pricePerMonth.toStringAsFixed(2)}',
-                        style: AppTypography.cardTitle.copyWith(
-                          fontSize: 15,
-                          color: isUpgrade ? AppColors.textMuted : AppColors.orange,
+                      if (!isUserTier)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: Text(
+                            plan.connectPlanId == connectSub.planId ? 'Incluído no Movly' : 'Tier inferior',
+                            style: AppTypography.caption.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: Text(
+                            'Seu tier',
+                            style: AppTypography.caption.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.orangeDark,
+                            ),
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -413,16 +427,7 @@ List<Widget> gymUnitEnrollmentSections(
   ];
 }
 
-String _primaryGymProgressLabel(PrimaryGymChoice primary) {
-  if (!primary.hasStartedCheckIns) {
-    return 'Faça seu primeiro check-in aqui para iniciar a contagem de permanência.';
-  }
-  if (primary.canChangeToAnotherGym) {
-    return '${primary.checkInsSinceFirst} check-ins registrados · você já pode trocar de unidade principal.';
-  }
-  final left = primary.remainingCheckInsBeforeChange;
-  return '${primary.checkInsSinceFirst} check-ins · faltam $left para poder trocar de academia principal.';
-}
+String _primaryGymProgressLabel(PrimaryGymChoice primary) => primary.switchProgressLabel;
 
 class _UnitPlansEmptyState extends StatelessWidget {
   const _UnitPlansEmptyState({

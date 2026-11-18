@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../branding/movly_brand.dart';
-import '../screens/user_account_screen.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import 'brand_logo.dart';
 import 'connect_location_chip.dart';
+import 'movly_account_header_button.dart';
 
 class ConnectPageHeader extends StatelessWidget {
   const ConnectPageHeader({
@@ -172,48 +172,10 @@ class _HeaderActions extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _HeaderIconButton(
-          icon: Icons.person_outline_rounded,
-          tooltip: 'Minha conta',
-          backgroundColor: bg,
-          onTap: () => UserAccountScreen.open(context),
-        ),
+        MovlyAccountHeaderButton(backgroundColor: bg, padding: 4),
         const SizedBox(width: 8),
         _NotificationButton(backgroundColor: bg),
       ],
-    );
-  }
-}
-
-class _HeaderIconButton extends StatelessWidget {
-  const _HeaderIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-    required this.backgroundColor,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-  final Color backgroundColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: backgroundColor,
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Tooltip(
-            message: tooltip,
-            child: Icon(icon, color: AppColors.foreground, size: 22),
-          ),
-        ),
-      ),
     );
   }
 }

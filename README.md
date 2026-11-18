@@ -15,6 +15,8 @@ flutter pub get
 flutter run
 ```
 
+Simulador como usuário novo (zerar onboarding e cache): [docs/DEV_SIMULATOR.md](docs/DEV_SIMULATOR.md).
+
 ## Changelog (admin → Sistema → Atualizações)
 
 Cada commit neste repositório pode registrar automaticamente uma entrada no changelog central (`acaf-api/changelog/changelog.json`), com ambiente **App**. O admin lê via API (`GET /api/admin/changelog`).

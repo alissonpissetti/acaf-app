@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../data/connect_domain.dart';
 import '../data/unit_subscription_plans.dart';
 import '../models/gym.dart';
+import '../models/primary_gym.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
@@ -20,21 +22,27 @@ class SubscriptionScreen extends StatefulWidget {
 class _SubscriptionScreenState extends State<SubscriptionScreen> {
   SubscriptionPlan? _selected;
 
+  int get _minCheckinsForSwitch => ConnectDomain.gymSwitchMinCheckinsAtUnitOrDefault;
+
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
     final connectSub = appState.activeConnectSubscription;
     final connectPlan = connectPlanForSubscription(connectSub);
-    final allPlans = sortedUnitPlans(widget.gym.plans);
-    final subscribable = eligibleUnitPlansForConnect(widget.gym.plans, connectSub?.planId);
+    final visiblePlans = unitPlansVisibleForUser(widget.gym.plans, connectSub?.planId);
+    final subscribable = visiblePlans;
     final selected = _effectiveSelected(subscribable, connectSub?.planId);
+    final selectedIsUserTier =
+        selected != null && connectSub != null && selected.connectPlanId == connectSub.planId;
+    final subscribeBlock = appState.unitGymSubscriptionBlockReason(gymId: widget.gym.id);
+    final primary = appState.primaryGym;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(title: const Text('Plano na unidade')),
       body: connectSub == null
           ? _NoEligibleBody(hasConnect: false, connectPlanName: null)
-          : allPlans.isEmpty
+          : visiblePlans.isEmpty
               ? const _NoEligibleBody(
                   hasConnect: true,
                   connectPlanName: null,
@@ -47,47 +55,41 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                     const SizedBox(height: 8),
                     Text(
                       connectPlan != null
-                          ? 'Todos os tiers desta unidade. Assine até o ${connectPlan.name}; '
-                              'planos acima exigem upgrade em Minha conta.'
+                          ? 'Escolha a oferta desta unidade no seu tier ${connectPlan.name}. '
+                              'O valor já está no seu plano Movly — aqui você define modalidades e vínculo com a academia.'
                           : 'Planos configurados nesta unidade.',
                       style: AppTypography.bodyMuted,
                     ),
+                    const SizedBox(height: 12),
+                    if (subscribeBlock != null)
+                      _UnitSubscribeBlockBanner(message: subscribeBlock)
+                    else if (primary == null)
+                      _SwitchDisclaimer(minCheckins: _minCheckinsForSwitch)
+                    else if (primary.gymId == widget.gym.id)
+                      _PrimarySwitchProgressBanner(primary: primary)
+                    else
+                      const SizedBox.shrink(),
                     const SizedBox(height: 24),
-                    ...allPlans.map((plan) {
+                    ...visiblePlans.map((plan) {
                       final userPlanId = connectSub.planId;
                       final isUserTier = plan.connectPlanId == userPlanId;
-                      final isUpgrade = isUnitPlanAboveUserConnectTier(plan, userPlanId);
-                      final canSubscribe = isUnitPlanSubscribable(plan, userPlanId);
-                      final isSelected =
-                          canSubscribe && selected != null && plan.id == selected.id;
+                      final isSelected = selected != null && plan.id == selected.id;
 
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: Card(
                           color: isUserTier
                               ? AppColors.orangeSoft.withValues(alpha: 0.55)
-                              : isUpgrade
-                                  ? AppColors.surfaceMuted
-                                  : null,
+                              : null,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16),
                             side: BorderSide(
-                              color: isSelected
-                                  ? AppColors.orange
-                                  : isUpgrade
-                                      ? AppColors.borderStrong
-                                      : Colors.transparent,
+                              color: isSelected ? AppColors.orange : Colors.transparent,
                               width: isSelected ? 2 : 1,
                             ),
                           ),
                           child: InkWell(
-                            onTap: () {
-                              if (canSubscribe) {
-                                setState(() => _selected = plan);
-                              } else if (isUpgrade) {
-                                _promptConnectUpgrade(context, plan.name);
-                              }
-                            },
+                            onTap: () => setState(() => _selected = plan),
                             borderRadius: BorderRadius.circular(16),
                             child: Padding(
                               padding: const EdgeInsets.all(16),
@@ -106,81 +108,54 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                                         ),
                                       ),
                                       if (isUserTier)
-                                        Padding(
-                                          padding: const EdgeInsets.only(right: 8),
-                                          child: Text(
-                                            'Seu plano',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600,
-                                              color: AppColors.orangeDark,
-                                            ),
+                                        Text(
+                                          'Seu tier Movly',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.orangeDark,
                                           ),
                                         )
-                                      else if (isUpgrade)
-                                        Padding(
-                                          padding: const EdgeInsets.only(right: 8),
-                                          child: Text(
-                                            'Upgrade',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600,
-                                              color: AppColors.foregroundSecondary,
-                                            ),
+                                      else
+                                        Text(
+                                          'Tier inferior',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.textMuted,
                                           ),
                                         ),
-                                      Text(
-                                        'R\$ ${plan.pricePerMonth.toStringAsFixed(2)}/mês',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          color: isUpgrade ? AppColors.textMuted : null,
-                                        ),
-                                      ),
                                     ],
                                   ),
                                   const SizedBox(height: 8),
                                   Text(plan.description),
                                   const SizedBox(height: 6),
                                   Text(
-                                    plan.modalitiesLabel,
+                                    'Modalidades incluídas: ${plan.modalitiesLabel}',
                                     style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w600,
-                                      color: isUpgrade
-                                          ? AppColors.foregroundSecondary
-                                          : AppColors.orangeDark,
+                                      color: AppColors.orangeDark,
                                     ),
                                   ),
-                                  if (isUpgrade) ...[
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      'Suba para este tier em Minha conta para poder assinar na unidade.',
-                                      style: AppTypography.caption.copyWith(
-                                        color: AppColors.orangeDark,
-                                        fontWeight: FontWeight.w600,
+                                  const SizedBox(height: 12),
+                                  ...plan.benefits.map(
+                                    (b) => Padding(
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: Row(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Icon(
+                                            Icons.check_circle_rounded,
+                                            size: 18,
+                                            color: AppColors.orange,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(child: Text(b)),
+                                        ],
                                       ),
                                     ),
-                                  ],
-                                  if (canSubscribe) ...[
-                                    const SizedBox(height: 12),
-                                    ...plan.benefits.map(
-                                      (b) => Padding(
-                                        padding: const EdgeInsets.only(bottom: 4),
-                                        child: Row(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Icon(
-                                              Icons.check_circle_rounded,
-                                              size: 18,
-                                              color: AppColors.orange,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Expanded(child: Text(b)),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                  ),
                                 ],
                               ),
                             ),
@@ -196,9 +171,13 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: FilledButton(
-                  onPressed: () => _confirm(context, selected),
+                  onPressed: subscribeBlock != null
+                      ? null
+                      : () => _confirm(context, selected, selectedIsUserTier),
                   child: Text(
-                    'Assinar ${selected.name} · R\$ ${selected.pricePerMonth.toStringAsFixed(2)}/mês',
+                    selectedIsUserTier
+                        ? 'Escolher esta unidade · ${selected.name}'
+                        : 'Confirmar oferta · ${selected.name}',
                   ),
                 ),
               ),
@@ -218,42 +197,20 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     return subscribable.first;
   }
 
-  void _promptConnectUpgrade(BuildContext context, String planName) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Upgrade de plano'),
-        content: Text(
-          'O $planName nesta unidade libera mais modalidades, '
-          'mas você precisa subir o tier da sua assinatura em Minha conta.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Agora não'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              context.read<AppState>().openPlanTab();
-              Navigator.of(context).popUntil((route) => route.isFirst);
-            },
-            child: const Text('Ir para Minha conta'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _confirm(BuildContext context, SubscriptionPlan plan) async {
+  Future<void> _confirm(BuildContext context, SubscriptionPlan plan, bool isUserTier) async {
+    final tierNote = isUserTier
+        ? 'Sem cobrança adicional — já coberto pelo seu plano Movly.'
+        : 'Oferta em tier inferior ao seu Movly atual, também sem nova assinatura aqui.';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Confirmar assinatura na unidade'),
+        title: const Text('Confirmar vínculo com a unidade'),
         content: Text(
           '${plan.name} em ${widget.gym.name}.\n\n'
           '${plan.modalitiesLabel}\n\n'
-          'Total: R\$ ${plan.pricePerMonth.toStringAsFixed(2)}/mês (simulado).',
+          '$tierNote\n\n'
+          'Depois do primeiro check-in nesta unidade, será preciso registrar pelo menos '
+          '$_minCheckinsForSwitch check-in${_minCheckinsForSwitch == 1 ? '' : 's'} aqui antes de escolher outra academia principal.',
         ),
         actions: [
           TextButton(
@@ -262,7 +219,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Confirmar'),
+            child: const Text('Escolher unidade'),
           ),
         ],
       ),
@@ -270,12 +227,17 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
 
     if (confirmed != true || !context.mounted) return;
 
-    context.read<AppState>().addSubscription(
+    final error = await context.read<AppState>().tryAddGymSubscription(
           gym: widget.gym,
           plan: plan,
         );
 
     if (!context.mounted) return;
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
+
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(
         builder: (_) => PurchaseSuccessScreen(
@@ -285,6 +247,97 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
         ),
       ),
       (route) => route.isFirst,
+    );
+  }
+}
+
+class _UnitSubscribeBlockBanner extends StatelessWidget {
+  const _UnitSubscribeBlockBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.orangeSoft.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.orange.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.lock_outline_rounded, size: 20, color: AppColors.orangeDark),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(message, style: AppTypography.bodyMuted.copyWith(fontSize: 13)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PrimarySwitchProgressBanner extends StatelessWidget {
+  const _PrimarySwitchProgressBanner({required this.primary});
+
+  final PrimaryGymChoice primary;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceMuted,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.home_work_rounded, size: 20, color: AppColors.orange),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(primary.switchProgressLabel, style: AppTypography.bodyMuted.copyWith(fontSize: 13)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SwitchDisclaimer extends StatelessWidget {
+  const _SwitchDisclaimer({required this.minCheckins});
+
+  final int minCheckins;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceMuted,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline_rounded, size: 20, color: AppColors.textMuted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Após escolher esta unidade e fazer o primeiro check-in, você só poderá trocar '
+              'de academia principal depois de $minCheckins check-in${minCheckins == 1 ? '' : 's'} registrados aqui.',
+              style: AppTypography.bodyMuted.copyWith(fontSize: 13),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -303,7 +356,7 @@ class _NoEligibleBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final message = !hasConnect
-        ? 'Ative um plano app em Minha conta para assinar nesta unidade.'
+        ? 'Ative um plano Movly em Minha conta para escolher o plano desta unidade.'
         : emptyUnit
             ? 'Esta unidade ainda não publicou planos mensais.'
             : 'Não há planos nesta unidade compatíveis com ${connectPlanName ?? 'seu plano'}.';

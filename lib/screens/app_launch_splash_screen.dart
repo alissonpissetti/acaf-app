@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -42,7 +44,8 @@ class _AppLaunchSplashScreenState extends State<AppLaunchSplashScreen> {
         await ConnectDomain.load();
         await catalogState.load();
         await appState.loadPersistedState();
-        locationState.resolveNearbyArea();
+        // GPS/permissão não pode bloquear a saída da splash (roda em paralelo com a UI).
+        unawaited(locationState.resolveNearbyArea());
       } catch (e) {
         bootstrapError = e is StateError ? e.message : 'Falha ao contactar a API.';
       }
@@ -53,8 +56,9 @@ class _AppLaunchSplashScreenState extends State<AppLaunchSplashScreen> {
       loadApp(),
     ]);
 
-    if (!mounted) return;
-    widget.onBootstrapComplete(bootstrapError);
+    if (mounted) {
+      widget.onBootstrapComplete(bootstrapError);
+    }
   }
 
   @override
@@ -62,7 +66,7 @@ class _AppLaunchSplashScreenState extends State<AppLaunchSplashScreen> {
     return const Scaffold(
       backgroundColor: AppColors.movlyLime,
       body: Center(
-        child: BrandLogo(height: 52, variant: BrandLogoVariant.purple),
+        child: BrandLogo(height: 92, variant: BrandLogoVariant.purple),
       ),
     );
   }

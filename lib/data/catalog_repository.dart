@@ -1,8 +1,7 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../config/api_config.dart';
+import '../utils/geo_distance.dart';
 import '../data/unit_subscription_plans.dart';
 import '../models/gym.dart';
 import '../models/gym_network.dart';
@@ -164,26 +163,16 @@ class CatalogRepository {
     _gyms = _gyms
         .map((gym) {
           if (gym.latitude == null || gym.longitude == null) return gym;
-          final km = _distanceKm(latitude, longitude, gym.latitude!, gym.longitude!);
+          final km = GeoDistance.kmBetween(
+            latitude,
+            longitude,
+            gym.latitude!,
+            gym.longitude!,
+          );
           return gym.copyWith(distanceKm: km);
         })
         .toList();
   }
-
-  static double _distanceKm(double lat1, double lon1, double lat2, double lon2) {
-    const earthRadiusKm = 6371.0;
-    final dLat = _toRadians(lat2 - lat1);
-    final dLon = _toRadians(lon2 - lon1);
-    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
-        math.cos(_toRadians(lat1)) *
-            math.cos(_toRadians(lat2)) *
-            math.sin(dLon / 2) *
-            math.sin(dLon / 2);
-    final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
-    return (earthRadiusKm * c * 10).round() / 10;
-  }
-
-  static double _toRadians(double degrees) => degrees * math.pi / 180;
 
   static String? _trimOrNull(String? value) {
     final trimmed = value?.trim();

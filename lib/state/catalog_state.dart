@@ -17,6 +17,9 @@ class CatalogState extends ChangeNotifier {
 
   CatalogRepository get repository => _repository;
 
+  /// Lista de unidades teve `distanceKm` recalculado (GPS); força rebuild de quem só observa o catálogo.
+  void notifyDistancesRecalculated() => notifyListeners();
+
   Future<void> load() async {
     if (_loading) return;
     _loading = true;

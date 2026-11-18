@@ -7,6 +7,8 @@ class SavedPaymentCard {
     required this.expiryLabel,
     required this.addedAt,
     this.isDefault = false,
+    this.usedForSubscription = false,
+    this.hasAsaasToken = false,
   });
 
   final String id;
@@ -16,6 +18,10 @@ class SavedPaymentCard {
   final String expiryLabel;
   final DateTime addedAt;
   final bool isDefault;
+  /// Já confirmado no gateway para cobrança mensal ao salvar.
+  final bool usedForSubscription;
+  /// Indica token Asaas armazenado no servidor (reuso sem PAN/CVV).
+  final bool hasAsaasToken;
 
   String get maskedNumber => '•••• •••• •••• $lastFour';
 }

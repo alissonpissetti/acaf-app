@@ -112,6 +112,12 @@ class _CompanyCodeEntrySheetBodyState extends State<_CompanyCodeEntrySheetBody> 
             ],
             const SizedBox(height: AppSpacing.block),
             ConnectPrimaryButton(
+              label: 'Entrar na minha conta',
+              icon: Icons.login_rounded,
+              onPressed: () => Navigator.of(context).pop(CompanyCodeEntryChoice.openLogin),
+            ),
+            const SizedBox(height: AppSpacing.item),
+            ConnectPrimaryButton(
               label: 'Salvar código',
               icon: Icons.save_outlined,
               onPressed: _saveCode,

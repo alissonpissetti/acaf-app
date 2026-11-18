@@ -5,13 +5,76 @@ import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import 'account_empty_panel.dart';
 
-class BillingStatementSection extends StatelessWidget {
+class BillingStatementSection extends StatefulWidget {
   const BillingStatementSection({super.key, required this.entries});
 
   final List<BillingEntry> entries;
 
+  static List<(String, List<BillingEntry>)> groupByDate(List<BillingEntry> entries) {
+    final order = <String>[];
+    final map = <String, List<BillingEntry>>{};
+    for (final entry in entries) {
+      final key = _formatDateKey(entry.occurredAt);
+      if (!map.containsKey(key)) order.add(key);
+      map.putIfAbsent(key, () => []).add(entry);
+    }
+    return order.map((key) => (key, map[key]!)).toList();
+  }
+
+  static String statementDateHeader(DateTime date) {
+    const months = [
+      'janeiro',
+      'fevereiro',
+      'março',
+      'abril',
+      'maio',
+      'junho',
+      'julho',
+      'agosto',
+      'setembro',
+      'outubro',
+      'novembro',
+      'dezembro',
+    ];
+    return '${date.day} de ${months[date.month - 1]} de ${date.year}';
+  }
+
+  static String statusLabel(BillingEntryStatus status) {
+    return switch (status) {
+      BillingEntryStatus.paid => 'Pago',
+      BillingEntryStatus.pending => 'Pendente',
+      BillingEntryStatus.failed => 'Falhou',
+    };
+  }
+
+  @override
+  State<BillingStatementSection> createState() => _BillingStatementSectionState();
+}
+
+class _BillingStatementSectionState extends State<BillingStatementSection> {
+  List<BillingEntry>? _cachedEntries;
+  List<(String, List<BillingEntry>)>? _cachedGroups;
+  double? _cachedTotal;
+
+  void _ensureGrouped() {
+    final entries = widget.entries;
+    if (identical(_cachedEntries, entries)) return;
+    if (_cachedEntries != null &&
+        _cachedEntries!.length == entries.length &&
+        entries.isNotEmpty &&
+        _cachedEntries!.first.id == entries.first.id &&
+        _cachedEntries!.last.id == entries.last.id) {
+      _cachedEntries = entries;
+      return;
+    }
+    _cachedEntries = entries;
+    _cachedGroups = BillingStatementSection.groupByDate(entries);
+    _cachedTotal = entries.fold<double>(0, (sum, e) => sum + e.amount);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final entries = widget.entries;
     if (entries.isEmpty) {
       return const AccountEmptyPanel(
         icon: Icons.receipt_long_outlined,
@@ -19,8 +82,9 @@ class BillingStatementSection extends StatelessWidget {
       );
     }
 
-    final total = entries.fold<double>(0, (sum, e) => sum + e.amount);
-    final groups = _groupByDate(entries);
+    _ensureGrouped();
+    final total = _cachedTotal!;
+    final groups = _cachedGroups!;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -89,7 +153,7 @@ class BillingStatementSection extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
                   child: Text(
-                    _statementDateHeader(groups[g].$2.first.occurredAt),
+                    BillingStatementSection.statementDateHeader(groups[g].$2.first.occurredAt),
                     style: AppTypography.caption.copyWith(
                       fontWeight: FontWeight.w700,
                       color: AppColors.foregroundSecondary,
@@ -109,43 +173,6 @@ class BillingStatementSection extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  static List<(String, List<BillingEntry>)> _groupByDate(List<BillingEntry> entries) {
-    final order = <String>[];
-    final map = <String, List<BillingEntry>>{};
-    for (final entry in entries) {
-      final key = _formatDate(entry.occurredAt);
-      if (!map.containsKey(key)) order.add(key);
-      map.putIfAbsent(key, () => []).add(entry);
-    }
-    return order.map((key) => (key, map[key]!)).toList();
-  }
-
-  static String _statementDateHeader(DateTime date) {
-    const months = [
-      'janeiro',
-      'fevereiro',
-      'março',
-      'abril',
-      'maio',
-      'junho',
-      'julho',
-      'agosto',
-      'setembro',
-      'outubro',
-      'novembro',
-      'dezembro',
-    ];
-    return '${date.day} de ${months[date.month - 1]} de ${date.year}';
-  }
-
-  static String _statusLabel(BillingEntryStatus status) {
-    return switch (status) {
-      BillingEntryStatus.paid => 'Pago',
-      BillingEntryStatus.pending => 'Pendente',
-      BillingEntryStatus.failed => 'Falhou',
-    };
   }
 }
 
@@ -200,7 +227,7 @@ class _BillingStatementRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 _StatusChip(
-                  label: BillingStatementSection._statusLabel(entry.status),
+                  label: BillingStatementSection.statusLabel(entry.status),
                   status: entry.status,
                 ),
               ],
@@ -275,5 +302,5 @@ class _StatusChip extends StatelessWidget {
   }
 }
 
-String _formatDate(DateTime d) =>
+String _formatDateKey(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../data/connect_plans.dart';
 import '../models/connect_product_plan.dart';
+import '../models/user_account.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
@@ -12,6 +13,9 @@ import '../utils/payment_input_formatters.dart';
 import '../widgets/connect_primary_button.dart';
 import '../widgets/credit_card_number_field.dart';
 import 'connect_plan_checkout_success_screen.dart';
+import 'member_login_screen.dart';
+
+enum _ConnectPlanCardMode { saved, newCard }
 
 class ConnectPlanCheckoutScreen extends StatefulWidget {
   const ConnectPlanCheckoutScreen({super.key, required this.planId});
@@ -31,12 +35,50 @@ class _ConnectPlanCheckoutScreenState extends State<ConnectPlanCheckoutScreen> {
   final _phoneController = TextEditingController();
   final _cpfController = TextEditingController();
 
+  _ConnectPlanCardMode _cardMode = _ConnectPlanCardMode.newCard;
+  String? _selectedCardId;
   bool _authorizeRecurring = false;
   bool _submitting = false;
+  bool _loadingCards = false;
   CreditCardBrand _cardBrand = CreditCardBrand.unknown;
 
   ConnectProductPlan get _plan {
     return connectPlanById(widget.planId) ?? connectProductPlans.first;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrapCheckout());
+  }
+
+  Future<void> _bootstrapCheckout() async {
+    final app = context.read<AppState>();
+    final user = app.memberUser;
+    if (user != null) {
+      final phone = user.mobilePhone?.replaceAll(RegExp(r'\D'), '') ?? '';
+      if (phone.length >= 10) {
+        _phoneController.text = phone;
+      }
+      final cpf = user.cpf?.replaceAll(RegExp(r'\D'), '') ?? '';
+      if (cpf.length == 11) {
+        _cpfController.text = cpf;
+      }
+    }
+
+    if (!app.isLoggedIn) return;
+    setState(() => _loadingCards = true);
+    await app.ensureSavedPaymentMethodsLoaded();
+    if (!mounted) return;
+    final cards = app.savedCards;
+    setState(() {
+      _loadingCards = false;
+      if (cards.isNotEmpty) {
+        _cardMode = _ConnectPlanCardMode.saved;
+        final preferred = cards.where((c) => c.isDefault).firstOrNull ?? cards.first;
+        _selectedCardId = preferred.id;
+      }
+    });
   }
 
   @override
@@ -50,9 +92,14 @@ class _ConnectPlanCheckoutScreenState extends State<ConnectPlanCheckoutScreen> {
     super.dispose();
   }
 
+  bool get _usingSavedCard =>
+      _cardMode == _ConnectPlanCardMode.saved && _selectedCardId != null;
+
   @override
   Widget build(BuildContext context) {
     final enrollment = context.watch<AppState>().companyEnrollment;
+    final savedCards = context.watch<AppState>().savedCards;
+    final isLoggedIn = context.watch<AppState>().isLoggedIn;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -62,13 +109,16 @@ class _ConnectPlanCheckoutScreenState extends State<ConnectPlanCheckoutScreen> {
       ),
       body: Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.disabled,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(AppSpacing.pageX, 8, AppSpacing.pageX, 120),
           children: [
             Text('Pagamento recorrente', style: AppTypography.sectionTitle),
             const SizedBox(height: 6),
             Text(
-              'Cadastre seu cartão para débito automático mensal do plano app.',
+              savedCards.isNotEmpty
+                  ? 'Escolha um cartão salvo ou cadastre outro para débito automático mensal.'
+                  : 'Cadastre seu cartão para débito automático mensal do plano app.',
               style: AppTypography.bodyMuted,
             ),
             const SizedBox(height: AppSpacing.block),
@@ -76,67 +126,98 @@ class _ConnectPlanCheckoutScreenState extends State<ConnectPlanCheckoutScreen> {
             const SizedBox(height: AppSpacing.section),
             Text('Cartão de crédito', style: AppTypography.sectionTitle),
             const SizedBox(height: AppSpacing.item),
-            TextFormField(
-              controller: _nameController,
-              textCapitalization: TextCapitalization.words,
-              decoration: _fieldDecoration('Nome impresso no cartão'),
-              validator: (v) {
-                if (v == null || v.trim().length < 3) {
-                  return 'Informe o nome do titular';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: AppSpacing.item),
-            CreditCardNumberField(
-              controller: _numberController,
-              decoration: _fieldDecoration('Número do cartão', prefix: Icons.credit_card_rounded),
-              onBrandChanged: (b) {
-                if (_cardBrand != b) setState(() => _cardBrand = b);
-              },
-            ),
-            const SizedBox(height: AppSpacing.item),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _expiryController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(4),
-                      _ExpiryFormatter(),
-                    ],
-                    decoration: _fieldDecoration('Validade (MM/AA)'),
-                    validator: (v) {
-                      final d = paymentDigitsOnly(v);
-                      if (d.length != 4) return 'MM/AA';
-                      final month = int.tryParse(d.substring(0, 2));
-                      if (month == null || month < 1 || month > 12) return 'Mês inválido';
-                      return null;
-                    },
-                  ),
+            if (_loadingCards) ...[
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))),
+              ),
+            ] else if (isLoggedIn && savedCards.isNotEmpty) ...[
+              ...savedCards.map(
+                (card) => _SavedCardTile(
+                  card: card,
+                  selected: _usingSavedCard && _selectedCardId == card.id,
+                  onTap: () => setState(() {
+                    _cardMode = _ConnectPlanCardMode.saved;
+                    _selectedCardId = card.id;
+                  }),
                 ),
-                const SizedBox(width: AppSpacing.item),
-                Expanded(
-                  child: TextFormField(
-                    controller: _cvvController,
-                    keyboardType: TextInputType.number,
-                    obscureText: true,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(specForBrand(_cardBrand).cvvLength),
-                    ],
-                    decoration: _fieldDecoration('CVV'),
-                    validator: (v) {
-                      final need = specForBrand(_cardBrand).cvvLength;
-                      if (v == null || v.length < need) return 'CVV inválido';
-                      return null;
-                    },
+              ),
+              const SizedBox(height: AppSpacing.item),
+              OutlinedButton.icon(
+                onPressed: _submitting
+                    ? null
+                    : () => setState(() {
+                          _cardMode = _ConnectPlanCardMode.newCard;
+                          _selectedCardId = null;
+                        }),
+                icon: const Icon(Icons.add_card_rounded, size: 20),
+                label: const Text('Cadastrar outro cartão'),
+              ),
+              const SizedBox(height: AppSpacing.block),
+            ],
+            if (!_usingSavedCard) ...[
+              TextFormField(
+                controller: _nameController,
+                textCapitalization: TextCapitalization.words,
+                decoration: _fieldDecoration('Nome impresso no cartão'),
+                validator: (v) {
+                  if (v == null || v.trim().length < 3) {
+                    return 'Informe o nome do titular';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: AppSpacing.item),
+              CreditCardNumberField(
+                controller: _numberController,
+                decoration: _fieldDecoration('Número do cartão', prefix: Icons.credit_card_rounded),
+                onBrandChanged: (b) {
+                  if (_cardBrand != b) setState(() => _cardBrand = b);
+                },
+              ),
+              const SizedBox(height: AppSpacing.item),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _expiryController,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(4),
+                        _ExpiryFormatter(),
+                      ],
+                      decoration: _fieldDecoration('Validade (MM/AA)'),
+                      validator: (v) {
+                        final d = paymentDigitsOnly(v);
+                        if (d.length != 4) return 'MM/AA';
+                        final month = int.tryParse(d.substring(0, 2));
+                        if (month == null || month < 1 || month > 12) return 'Mês inválido';
+                        return null;
+                      },
+                    ),
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(width: AppSpacing.item),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _cvvController,
+                      keyboardType: TextInputType.number,
+                      obscureText: true,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(specForBrand(_cardBrand).cvvLength),
+                      ],
+                      decoration: _fieldDecoration('CVV'),
+                      validator: (v) {
+                        final need = specForBrand(_cardBrand).cvvLength;
+                        if (v == null || v.length < need) return 'CVV inválido';
+                        return null;
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: AppSpacing.section),
             Text('Dados do titular', style: AppTypography.sectionTitle),
             const SizedBox(height: AppSpacing.item),
@@ -193,7 +274,9 @@ class _ConnectPlanCheckoutScreenState extends State<ConnectPlanCheckoutScreen> {
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
               title: Text(
-                'Autorizo o débito recorrente mensal no cartão acima, conforme o plano escolhido.',
+                _usingSavedCard
+                    ? 'Autorizo o débito recorrente mensal no cartão selecionado, conforme o plano escolhido.'
+                    : 'Autorizo o débito recorrente mensal no cartão acima, conforme o plano escolhido.',
                 style: AppTypography.bodyMuted.copyWith(fontSize: 13),
               ),
             ),
@@ -204,8 +287,8 @@ class _ConnectPlanCheckoutScreenState extends State<ConnectPlanCheckoutScreen> {
         children: [
           ConnectPrimaryButton(
             label: _submitting
-                ? 'Cadastrando cartão…'
-                : 'Cadastrar cartão e assinar',
+                ? (_usingSavedCard ? 'Assinando…' : 'Cadastrando cartão…')
+                : (_usingSavedCard ? 'Assinar com cartão salvo' : 'Cadastrar cartão e assinar'),
             icon: Icons.lock_rounded,
             onPressed: _submitting || !_authorizeRecurring ? null : () => _submit(context),
           ),
@@ -245,19 +328,69 @@ class _ConnectPlanCheckoutScreenState extends State<ConnectPlanCheckoutScreen> {
   }
 
   Future<void> _submit(BuildContext context) async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_usingSavedCard && !_formKey.currentState!.validate()) return;
+    if (_usingSavedCard) {
+      final phone = paymentDigitsOnly(_phoneController.text);
+      final cpf = paymentDigitsOnly(_cpfController.text);
+      if (!isValidBrazilianMobile(phone)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Informe um celular válido com DDD.')),
+        );
+        return;
+      }
+      if (cpf.length != 11) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Informe o CPF com 11 dígitos.')),
+        );
+        return;
+      }
+    }
+
+    final appState = context.read<AppState>();
+    if (!appState.isLoggedIn) {
+      final ok = await MemberLoginScreen.open(context);
+      if (ok != true || !context.mounted) return;
+      await appState.ensureSavedPaymentMethodsLoaded();
+      if (!context.mounted) return;
+      final cards = appState.savedCards;
+      if (cards.isNotEmpty && _cardMode == _ConnectPlanCardMode.newCard) {
+        setState(() {
+          _cardMode = _ConnectPlanCardMode.saved;
+          _selectedCardId = cards.where((c) => c.isDefault).firstOrNull?.id ?? cards.first.id;
+        });
+      }
+    }
 
     setState(() => _submitting = true);
 
+    final appStateForSubmit = context.read<AppState>();
+    if (_usingSavedCard) {
+      await appStateForSubmit.ensureSavedPaymentMethodsLoaded();
+      if (!context.mounted) return;
+    }
+
+    final savedId = _usingSavedCard ? _selectedCardId : null;
+    SavedPaymentCard? savedCard;
+    if (savedId != null) {
+      savedCard = appStateForSubmit.savedCards.where((c) => c.id == savedId).firstOrNull;
+      if (savedCard == null) {
+        final cards = appStateForSubmit.savedCards;
+        if (cards.length == 1) {
+          savedCard = cards.first;
+        }
+      }
+    }
+
     final digits = paymentDigitsOnly(_numberController.text);
-    final brand = inferCardBrand(digits);
+    final brand = savedCard != null ? savedCard.brand : inferCardBrand(digits);
 
     final error = await context.read<AppState>().activateConnectPlan(
           planId: _plan.id,
-          cardNumber: digits,
-          cardHolderName: _nameController.text.trim(),
-          expiryLabel: _expiryController.text.trim(),
-          cvv: _cvvController.text.trim(),
+          savedPaymentMethodId: savedId,
+          cardNumber: savedId == null ? digits : null,
+          cardHolderName: savedId == null ? _nameController.text.trim() : null,
+          expiryLabel: savedId == null ? _expiryController.text.trim() : null,
+          cvv: savedId == null ? _cvvController.text.trim() : null,
           holderCpf: paymentDigitsOnly(_cpfController.text),
           holderPhone: paymentDigitsOnly(_phoneController.text),
         );
@@ -276,7 +409,8 @@ class _ConnectPlanCheckoutScreenState extends State<ConnectPlanCheckoutScreen> {
       return;
     }
 
-    final lastFour = digits.length >= 4 ? digits.substring(digits.length - 4) : digits;
+    final lastFour = savedCard?.lastFour ??
+        (digits.length >= 4 ? digits.substring(digits.length - 4) : digits);
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
@@ -284,7 +418,62 @@ class _ConnectPlanCheckoutScreenState extends State<ConnectPlanCheckoutScreen> {
       ),
     );
   }
+}
 
+class _SavedCardTile extends StatelessWidget {
+  const _SavedCardTile({
+    required this.card,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SavedPaymentCard card;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected ? AppColors.orange : AppColors.border,
+                width: selected ? 1.5 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                  color: selected ? AppColors.orange : AppColors.textMuted,
+                  size: 22,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${card.brand} · ${card.maskedNumber}', style: AppTypography.cardTitle.copyWith(fontSize: 14)),
+                      Text('${card.holderName} · val. ${card.expiryLabel}', style: AppTypography.caption),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _PlanSummaryCard extends StatelessWidget {

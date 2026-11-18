@@ -29,6 +29,8 @@ abstract final class AppColors {
   /// Botões principais e firmeza da marca.
   static const purple = movlyPurple;
   static const purpleSoft = Color(0x1A8254E4);
+  /// Fundo lavanda para chips/seletores (contraste suave com o roxo de ação).
+  static const purpleSurface = Color(0xFFF3EEFC);
 
   static const accent = lime;
   static const primary = purple;

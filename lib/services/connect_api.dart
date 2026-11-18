@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../config/api_config.dart';
+import 'member_session_store.dart';
 import '../models/daily_pass_offer.dart';
+import '../models/member_check_in_history.dart';
 import '../models/modality_schedule.dart';
 
 /// Cliente HTTP da connect-api para o app associado.
@@ -21,13 +23,26 @@ class ConnectApi {
         'Não há assinatura Connect ativa para este titular.';
     const currentNoActivePlan =
         'Não encontramos um plano app ativo para este cadastro. Assine um plano ou confira se o benefício da empresa já foi liberado.';
+    const legacyCheckInPlan =
+        'Plano app não encontrado ou inativo. Ative sua assinatura no app.';
 
     if (message == legacyNoActivePlan || message == currentNoActivePlan) {
       return 'Não encontramos um plano ativo nesta conta. '
           'Assine um plano em Minha conta ou combine com o RH se o benefício da empresa ainda não foi liberado.';
     }
+    if (message == legacyCheckInPlan) {
+      return 'Não identificamos sua assinatura Movly neste check-in. '
+          'Abra Minha conta, confira se o plano está ativo e tente de novo.';
+    }
 
     return message;
+  }
+
+  void _applyBearer(HttpClientRequest req) {
+    final token = MemberAccessTokenHolder.token?.trim();
+    if (token != null && token.isNotEmpty) {
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    }
   }
 
   Uri? _uri(String apiPath) {
@@ -44,6 +59,7 @@ class ConnectApi {
     final client = HttpClient();
     try {
       final req = await client.getUrl(uri);
+      _applyBearer(req);
       final res = await req.close();
       if (res.statusCode != HttpStatus.ok) return null;
       final body = await res.transform(utf8.decoder).join();
@@ -55,9 +71,40 @@ class ConnectApi {
     }
   }
 
+  Future<ConnectMemberProfile?> fetchConnectMemberMe() async {
+    final map = await _getJson('/connect/member/me');
+    if (map == null) return null;
+    final profile = map['profile'];
+    if (profile is! Map<String, dynamic>) return null;
+    return ConnectMemberProfile.fromJson(profile);
+  }
+
+  Future<List<ConnectBillingStatementRow>> fetchConnectBillingStatementMe() async {
+    final map = await _getJson('/connect/billing-statement/me');
+    if (map == null) return const [];
+    final rows = map['entries'] as List<dynamic>? ?? const [];
+    return rows
+        .whereType<Map<String, dynamic>>()
+        .map(ConnectBillingStatementRow.fromJson)
+        .toList();
+  }
+
+  Future<List<MemberCheckInHistoryItem>> fetchConnectMemberCheckInsMe({int limit = 30}) async {
+    final map = await _getJson('/connect/member/me/check-ins?limit=$limit');
+    if (map == null) return const [];
+    final rows = map['items'] as List<dynamic>? ?? const [];
+    return rows
+        .whereType<Map<String, dynamic>>()
+        .map(MemberCheckInHistoryItem.fromJson)
+        .toList();
+  }
+
   Future<Map<String, dynamic>?> fetchDomain() => _getJson('/domain');
 
-  Future<EnrollmentValidationResult> validateEnrollmentCode(String code) async {
+  Future<EnrollmentValidationResult> validateEnrollmentCode(
+    String code, {
+    required String cpf,
+  }) async {
     final trimmed = code.trim();
     if (trimmed.isEmpty) {
       return const EnrollmentValidationResult(
@@ -65,8 +112,17 @@ class ConnectApi {
         errorMessage: 'Informe o código de adesão.',
       );
     }
+    final cpfDigits = cpf.replaceAll(RegExp(r'\D'), '');
+    if (cpfDigits.length != 11) {
+      return const EnrollmentValidationResult(
+        ok: false,
+        errorMessage: 'Informe o CPF cadastrado pelo RH da sua empresa.',
+      );
+    }
     final uri = _uri(
-      '/connect/enrollment/validate?code=${Uri.encodeQueryComponent(trimmed)}',
+      '/connect/enrollment/validate'
+      '?code=${Uri.encodeQueryComponent(trimmed)}'
+      '&cpf=${Uri.encodeQueryComponent(cpfDigits)}',
     );
     if (uri == null) {
       return const EnrollmentValidationResult(
@@ -101,6 +157,8 @@ class ConnectApi {
         companyName: map['companyName'] as String?,
         code: map['code'] as String?,
         hint: map['hint'] as String?,
+        collaboratorName: map['collaboratorName'] as String?,
+        collaboratorEmail: map['collaboratorEmail'] as String?,
       );
     } catch (_) {
       return const EnrollmentValidationResult(
@@ -307,10 +365,11 @@ class ConnectApi {
     if (uri == null) {
       return const GeoCheckInApiResult(ok: false, message: 'API indisponível.');
     }
-    final client = HttpClient();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
     try {
       final req = await client.postUrl(uri);
       req.headers.contentType = ContentType.json;
+      _applyBearer(req);
       req.write(
         jsonEncode({
           'unitId': unitId,
@@ -320,7 +379,7 @@ class ConnectApi {
           'longitude': longitude,
         }),
       );
-      final res = await req.close();
+      final res = await req.close().timeout(const Duration(seconds: 45));
       final body = await res.transform(utf8.decoder).join();
       try {
         final parsed = jsonDecode(body) as Map<String, dynamic>;
@@ -359,10 +418,36 @@ class ConnectApi {
     try {
       final req = await client.postUrl(uri);
       req.headers.contentType = ContentType.json;
+      _applyBearer(req);
       req.write(jsonEncode(body));
       final res = await req.close();
       final text = await res.transform(utf8.decoder).join();
       if (res.statusCode != HttpStatus.ok && res.statusCode != HttpStatus.created) {
+        try {
+          final parsed = jsonDecode(text) as Map<String, dynamic>;
+          return {'ok': false, 'message': _messageFromBody(parsed)};
+        } catch (_) {
+          return {'ok': false, 'message': 'Não foi possível completar a operação.'};
+        }
+      }
+      return jsonDecode(text) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<Map<String, dynamic>?> _deleteJson(String apiPath) async {
+    final uri = _uri(apiPath);
+    if (uri == null) return null;
+    final client = HttpClient();
+    try {
+      final req = await client.deleteUrl(uri);
+      _applyBearer(req);
+      final res = await req.close();
+      final text = await res.transform(utf8.decoder).join();
+      if (res.statusCode != HttpStatus.ok) {
         try {
           final parsed = jsonDecode(text) as Map<String, dynamic>;
           return {'ok': false, 'message': _messageFromBody(parsed)};
@@ -385,6 +470,7 @@ class ConnectApi {
     try {
       final req = await client.patchUrl(uri);
       req.headers.contentType = ContentType.json;
+      _applyBearer(req);
       req.write(jsonEncode(body));
       final res = await req.close();
       final text = await res.transform(utf8.decoder).join();
@@ -411,6 +497,7 @@ class ConnectApi {
     try {
       final req = await client.putUrl(uri);
       req.headers.contentType = ContentType.json;
+      _applyBearer(req);
       req.write(jsonEncode(body));
       final res = await req.close();
       final text = await res.transform(utf8.decoder).join();
@@ -494,23 +581,24 @@ class ConnectApi {
     return ConnectMemberProfile.fromJson(profile);
   }
 
-  Future<ConnectMemberApiResult> checkoutConnectSubscription({
+  Future<ConnectMemberApiResult> addConnectPaymentMethod({
     required String holderName,
-    required String connectPlanId,
     required String cardHolderName,
     required String cardNumber,
     required String expiryMonth,
     required String expiryYear,
     required String cvv,
-    String? companyName,
+    required bool useForSubscription,
+    String? brand,
     String? holderCpf,
+    String? holderEmail,
     String? holderPhone,
   }) async {
-    final map = await _postJson('/connect/subscription/checkout', {
+    final map = await _postJson('/connect/payment-methods', {
       'holderName': holderName.trim(),
-      'connectPlanId': connectPlanId,
-      if (companyName != null && companyName.trim().isNotEmpty) 'companyName': companyName.trim(),
+      'useForSubscription': useForSubscription,
       if (holderCpf != null && holderCpf.trim().isNotEmpty) 'holderCpf': holderCpf.trim(),
+      if (holderEmail != null && holderEmail.trim().isNotEmpty) 'holderEmail': holderEmail.trim(),
       if (holderPhone != null && holderPhone.trim().isNotEmpty) 'holderPhone': holderPhone.trim(),
       'card': {
         'holderName': cardHolderName.trim(),
@@ -518,7 +606,118 @@ class ConnectApi {
         'expiryMonth': expiryMonth,
         'expiryYear': expiryYear,
         'cvv': cvv,
+        if (brand != null && brand.trim().isNotEmpty) 'brand': brand.trim(),
       },
+    });
+    if (map == null) {
+      return const ConnectMemberApiResult(ok: false, errorMessage: 'API indisponível.');
+    }
+    if (map['ok'] != true) {
+      return ConnectMemberApiResult(ok: false, errorMessage: _messageFromBody(map));
+    }
+    final profile = map['profile'];
+    if (profile is! Map<String, dynamic>) {
+      return const ConnectMemberApiResult(ok: false, errorMessage: 'Resposta inválida da API.');
+    }
+    return ConnectMemberApiResult(ok: true, profile: ConnectMemberProfile.fromJson(profile));
+  }
+
+  Future<ConnectMemberApiResult> setDefaultConnectPaymentMethod({
+    required String holderName,
+    required String paymentMethodId,
+    bool applyToSubscription = false,
+    String? holderCpf,
+    String? holderEmail,
+    String? holderPhone,
+    String? cardNumber,
+    String? cardCvv,
+    String? cardHolderName,
+    String? expiryMonth,
+    String? expiryYear,
+    String? brand,
+  }) async {
+    final map = await _patchJson('/connect/payment-methods/default', {
+      'holderName': holderName.trim(),
+      'paymentMethodId': paymentMethodId,
+      if (applyToSubscription) 'applyToSubscription': true,
+      if (holderCpf != null && holderCpf.trim().isNotEmpty) 'holderCpf': holderCpf.trim(),
+      if (holderEmail != null && holderEmail.trim().isNotEmpty) 'holderEmail': holderEmail.trim(),
+      if (holderPhone != null && holderPhone.trim().isNotEmpty) 'holderPhone': holderPhone.trim(),
+      if (cardNumber != null && cardCvv != null)
+        'card': {
+          if (cardHolderName != null) 'holderName': cardHolderName.trim(),
+          'number': cardNumber,
+          if (expiryMonth != null) 'expiryMonth': expiryMonth,
+          if (expiryYear != null) 'expiryYear': expiryYear,
+          'cvv': cardCvv,
+          if (brand != null) 'brand': brand,
+        },
+    });
+    if (map == null) {
+      return const ConnectMemberApiResult(ok: false, errorMessage: 'API indisponível.');
+    }
+    if (map['ok'] != true) {
+      return ConnectMemberApiResult(ok: false, errorMessage: _messageFromBody(map));
+    }
+    final profile = map['profile'];
+    if (profile is! Map<String, dynamic>) {
+      return const ConnectMemberApiResult(ok: false, errorMessage: 'Resposta inválida da API.');
+    }
+    return ConnectMemberApiResult(ok: true, profile: ConnectMemberProfile.fromJson(profile));
+  }
+
+  Future<ConnectMemberApiResult> removeConnectPaymentMethod({
+    required String holderName,
+    required String paymentMethodId,
+  }) async {
+    final map = await _deleteJson(
+      '/connect/payment-methods/${Uri.encodeComponent(paymentMethodId)}'
+      '?holderName=${Uri.encodeQueryComponent(holderName.trim())}',
+    );
+    if (map == null) {
+      return const ConnectMemberApiResult(ok: false, errorMessage: 'API indisponível.');
+    }
+    if (map['ok'] != true) {
+      return ConnectMemberApiResult(ok: false, errorMessage: _messageFromBody(map));
+    }
+    final profile = map['profile'];
+    if (profile is! Map<String, dynamic>) {
+      return const ConnectMemberApiResult(ok: false, errorMessage: 'Resposta inválida da API.');
+    }
+    return ConnectMemberApiResult(ok: true, profile: ConnectMemberProfile.fromJson(profile));
+  }
+
+  Future<ConnectMemberApiResult> checkoutConnectSubscription({
+    required String holderName,
+    required String connectPlanId,
+    String? paymentMethodId,
+    String? cardHolderName,
+    String? cardNumber,
+    String? expiryMonth,
+    String? expiryYear,
+    String? cvv,
+    String? companyName,
+    String? holderCpf,
+    String? holderEmail,
+    String? holderPhone,
+  }) async {
+    final map = await _postJson('/connect/subscription/checkout', {
+      'holderName': holderName.trim(),
+      'connectPlanId': connectPlanId,
+      if (paymentMethodId != null && paymentMethodId.trim().isNotEmpty)
+        'paymentMethodId': paymentMethodId.trim(),
+      if (companyName != null && companyName.trim().isNotEmpty) 'companyName': companyName.trim(),
+      if (holderCpf != null && holderCpf.trim().isNotEmpty) 'holderCpf': holderCpf.trim(),
+      if (holderEmail != null && holderEmail.trim().isNotEmpty) 'holderEmail': holderEmail.trim(),
+      if (holderPhone != null && holderPhone.trim().isNotEmpty) 'holderPhone': holderPhone.trim(),
+      if (cardNumber != null && cardNumber.trim().isNotEmpty)
+        'card': {
+          'holderName': (cardHolderName ?? '').trim(),
+          'number': cardNumber,
+          'expiryMonth': expiryMonth ?? '',
+          'expiryYear': expiryYear ?? '',
+          'cvv': cvv ?? '',
+        },
     });
     if (map == null) {
       return const ConnectMemberApiResult(ok: false, errorMessage: 'API indisponível.');
@@ -616,6 +815,38 @@ class ConnectApi {
       'connectPlanId': connectPlanId,
       if (companyName != null && companyName.trim().isNotEmpty) 'companyName': companyName.trim(),
       'active': true,
+    });
+    if (map == null) {
+      return const ConnectMemberApiResult(ok: false, errorMessage: 'API indisponível.');
+    }
+    if (map['ok'] != true) {
+      return ConnectMemberApiResult(ok: false, errorMessage: _messageFromBody(map));
+    }
+    final profile = map['profile'];
+    if (profile is! Map<String, dynamic>) {
+      return const ConnectMemberApiResult(ok: false, errorMessage: 'Resposta inválida da API.');
+    }
+    return ConnectMemberApiResult(
+      ok: true,
+      profile: ConnectMemberProfile.fromJson(profile),
+    );
+  }
+
+  Future<ConnectMemberApiResult> subscribeUnitGym({
+    required String holderName,
+    required String unitId,
+    required String planId,
+    required String connectPlanId,
+    required String planName,
+    required double pricePerMonth,
+  }) async {
+    final map = await _postJson('/connect/unit-subscription', {
+      'holderName': holderName.trim(),
+      'unitId': unitId,
+      'planId': planId,
+      'connectPlanId': connectPlanId,
+      'planName': planName,
+      'pricePerMonth': pricePerMonth,
     });
     if (map == null) {
       return const ConnectMemberApiResult(ok: false, errorMessage: 'API indisponível.');
@@ -732,6 +963,8 @@ class EnrollmentValidationResult {
     this.companyName,
     this.code,
     this.hint,
+    this.collaboratorName,
+    this.collaboratorEmail,
     this.errorMessage,
   });
 
@@ -739,6 +972,8 @@ class EnrollmentValidationResult {
   final String? companyName;
   final String? code;
   final String? hint;
+  final String? collaboratorName;
+  final String? collaboratorEmail;
   final String? errorMessage;
 }
 
@@ -798,6 +1033,10 @@ class ConnectMemberProfile {
     this.minCheckInsToChange = 12,
     this.asaasSubscriptionId,
     this.cardLastFour,
+    this.savedPaymentMethods = const [],
+    this.unitSubscription,
+    this.confirmedCheckInToday = false,
+    this.pendingCheckInToday = false,
   });
 
   final String holderName;
@@ -814,8 +1053,26 @@ class ConnectMemberProfile {
   final int minCheckInsToChange;
   final String? asaasSubscriptionId;
   final String? cardLastFour;
+  final List<ConnectSavedPaymentMethodProfile> savedPaymentMethods;
+  final ConnectUnitGymSubscription? unitSubscription;
+  final bool confirmedCheckInToday;
+  final bool pendingCheckInToday;
 
   factory ConnectMemberProfile.fromJson(Map<String, dynamic> json) {
+    ConnectUnitGymSubscription? unitSub;
+    final raw = json['unitSubscription'];
+    if (raw is Map<String, dynamic>) {
+      unitSub = ConnectUnitGymSubscription.fromJson(raw);
+    }
+    final methodsRaw = json['savedPaymentMethods'];
+    final methods = <ConnectSavedPaymentMethodProfile>[];
+    if (methodsRaw is List) {
+      for (final item in methodsRaw) {
+        if (item is Map<String, dynamic>) {
+          methods.add(ConnectSavedPaymentMethodProfile.fromJson(item));
+        }
+      }
+    }
     return ConnectMemberProfile(
       holderName: json['holderName'] as String? ?? '',
       connectPlanId: json['connectPlanId'] as String? ?? 'connect-start',
@@ -831,6 +1088,84 @@ class ConnectMemberProfile {
       minCheckInsToChange: (json['minCheckInsToChange'] as num?)?.toInt() ?? 12,
       asaasSubscriptionId: json['asaasSubscriptionId'] as String?,
       cardLastFour: json['cardLastFour'] as String?,
+      savedPaymentMethods: methods,
+      unitSubscription: unitSub,
+      confirmedCheckInToday: json['confirmedCheckInToday'] as bool? ?? false,
+      pendingCheckInToday: json['pendingCheckInToday'] as bool? ?? false,
+    );
+  }
+}
+
+class ConnectSavedPaymentMethodProfile {
+  const ConnectSavedPaymentMethodProfile({
+    required this.id,
+    required this.brand,
+    required this.lastFour,
+    required this.holderName,
+    required this.expiryMonth,
+    required this.expiryYear,
+    required this.isDefault,
+    required this.addedAt,
+    this.usedForSubscription = false,
+    this.hasAsaasToken = false,
+  });
+
+  final String id;
+  final String brand;
+  final String lastFour;
+  final String holderName;
+  final String expiryMonth;
+  final String expiryYear;
+  final bool isDefault;
+  final String addedAt;
+  final bool usedForSubscription;
+  final bool hasAsaasToken;
+
+  factory ConnectSavedPaymentMethodProfile.fromJson(Map<String, dynamic> json) {
+    final token = json['asaasToken'] as String?;
+    return ConnectSavedPaymentMethodProfile(
+      id: json['id'] as String? ?? '',
+      brand: json['brand'] as String? ?? 'Cartão',
+      lastFour: json['lastFour'] as String? ?? '',
+      holderName: json['holderName'] as String? ?? '',
+      expiryMonth: json['expiryMonth'] as String? ?? '',
+      expiryYear: json['expiryYear'] as String? ?? '',
+      isDefault: json['isDefault'] as bool? ?? false,
+      addedAt: json['addedAt'] as String? ?? '',
+      usedForSubscription: json['usedForSubscription'] as bool? ?? false,
+      hasAsaasToken: json['hasAsaasToken'] as bool? ?? (token != null && token.trim().isNotEmpty),
+    );
+  }
+}
+
+class ConnectUnitGymSubscription {
+  const ConnectUnitGymSubscription({
+    required this.unitId,
+    required this.unitName,
+    required this.planId,
+    required this.connectPlanId,
+    required this.planName,
+    required this.pricePerMonth,
+    required this.since,
+  });
+
+  final String unitId;
+  final String unitName;
+  final String planId;
+  final String connectPlanId;
+  final String planName;
+  final double pricePerMonth;
+  final String since;
+
+  factory ConnectUnitGymSubscription.fromJson(Map<String, dynamic> json) {
+    return ConnectUnitGymSubscription(
+      unitId: json['unitId'] as String? ?? '',
+      unitName: json['unitName'] as String? ?? '',
+      planId: json['planId'] as String? ?? '',
+      connectPlanId: json['connectPlanId'] as String? ?? '',
+      planName: json['planName'] as String? ?? '',
+      pricePerMonth: (json['pricePerMonth'] as num?)?.toDouble() ?? 0,
+      since: json['since'] as String? ?? '',
     );
   }
 }

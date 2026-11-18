@@ -33,6 +33,9 @@ dependencies:
   latlong2: ^0.10.1
   local_auth: ^2.3.0
   flutter_secure_storage: ^11.2.0
+  image_picker: ^1.1.2
+  crop_your_image: ^2.0.0
+  path_provider: ^2.1.5
 
 dev_dependencies:
   flutter_test:
@@ -49,7 +52,7 @@ dev_dependencies:
 flutter_launcher_icons:
   android: true
   ios: true
-  # Símbolo (igual ao header interno): fundo branco, marca centralizada.
+  # Marca quadrada (`movly-mark-lime.svg` → 1024 PNG).
   image_path: assets/branding/app_icon.png
   adaptive_icon_background: "#CBF74F"
   adaptive_icon_foreground: assets/branding/app_icon_foreground.png
