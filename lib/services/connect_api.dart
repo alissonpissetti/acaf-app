@@ -188,6 +188,11 @@ class ConnectApi {
     return (map['cities'] as List<dynamic>?)?.cast<String>() ?? const [];
   }
 
+  /// Detalhe da unidade no catálogo (inclui endereço completo quando a listagem estiver desatualizada).
+  Future<Map<String, dynamic>?> fetchCatalogUnit(String unitId) async {
+    return _getJson('/catalog/units/${Uri.encodeComponent(unitId)}');
+  }
+
   Future<GymPortalUnitPublic?> fetchUnitPublic(String unitId) async {
     final map = await _getJson('/units/$unitId/public');
     if (map == null) return null;

@@ -36,6 +36,12 @@ dependencies:
   image_picker: ^1.1.2
   crop_your_image: ^2.0.0
   path_provider: ^2.1.5
+  url_launcher: ^6.3.1
+
+# path_provider_foundation 2.6.x carrega objective_c via native assets (DOBJC_initializeApi).
+# Em iOS/simulator isso quebra até rebuild completo; 2.5.1 usa method channel estável.
+dependency_overrides:
+  path_provider_foundation: 2.5.1
 
 dev_dependencies:
   flutter_test:

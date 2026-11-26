@@ -44,7 +44,6 @@ class GymCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final planFrom = gym.plans.map((p) => p.pricePerMonth).reduce((a, b) => a < b ? a : b);
     final logoAsset = network.logoSource ?? gym.brandLogoUrl ?? gym.brandLogoAsset;
-    final hasGallery = gym.photoSources.length > 1;
     final visibleModalities = gym.modalities.take(3).toList();
 
     return Material(
@@ -66,35 +65,11 @@ class GymCard extends StatelessWidget {
                 children: [
                   AspectRatio(
                     aspectRatio: _heroAspectRatio,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        GymHeroVisual(
-                          gym: gym,
-                          network: network,
-                          overlayLogoHeight: logoAsset != null ? 44 : 40,
-                          showFallbackIcon: logoAsset == null,
-                          logoAlignment: GymHeroLogoAlignment.bottomRight,
-                          photoScrim: GymHeroVisual.hasCoverPhoto(gym)
-                              ? PhotoScrim.subtle
-                              : PhotoScrim.full,
-                        ),
-                        if (distanceRank != null)
-                          Positioned(
-                            left: 10,
-                            top: 10,
-                            child: _DistanceBadge(
-                              rank: distanceRank!,
-                              distanceKm: gym.distanceKm,
-                            ),
-                          ),
-                        Positioned(
-                          right: 4,
-                          top: 4,
-                          child: const _FavoriteStubButton(),
-                        ),
-                        if (hasGallery) const _GalleryCarouselHint(),
-                      ],
+                    child: _GymCardHeroGallery(
+                      gym: gym,
+                      network: network,
+                      logoAsset: logoAsset,
+                      distanceRank: distanceRank,
                     ),
                   ),
                   Padding(
@@ -215,6 +190,161 @@ class GymCard extends StatelessWidget {
   }
 }
 
+class _GymCardHeroGallery extends StatefulWidget {
+  const _GymCardHeroGallery({
+    required this.gym,
+    required this.network,
+    required this.logoAsset,
+    required this.distanceRank,
+  });
+
+  final Gym gym;
+  final GymNetwork network;
+  final String? logoAsset;
+  final int? distanceRank;
+
+  @override
+  State<_GymCardHeroGallery> createState() => _GymCardHeroGalleryState();
+}
+
+class _GymCardHeroGalleryState extends State<_GymCardHeroGallery> {
+  final _controller = PageController();
+  int _index = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  List<String> get _photos => widget.gym.photoSources;
+
+  bool get _hasGallery => _photos.length > 1;
+
+  PhotoScrim get _scrim =>
+      GymHeroVisual.hasCoverPhoto(widget.gym) ? PhotoScrim.subtle : PhotoScrim.full;
+
+  void _step(int delta) {
+    final next = _index + delta;
+    if (next < 0 || next >= _photos.length) return;
+    _controller.animateToPage(
+      next,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final logoHeight = widget.logoAsset != null ? 44.0 : 40.0;
+
+    Widget heroLayer;
+    if (!_hasGallery) {
+      heroLayer = GymHeroVisual(
+        gym: widget.gym,
+        network: widget.network,
+        overlayLogoHeight: logoHeight,
+        showFallbackIcon: widget.logoAsset == null,
+        logoAlignment: GymHeroLogoAlignment.bottomRight,
+        photoScrim: _scrim,
+      );
+    } else {
+      heroLayer = PageView.builder(
+        controller: _controller,
+        itemCount: _photos.length,
+        onPageChanged: (i) => setState(() => _index = i),
+        itemBuilder: (context, index) {
+          return GymHeroVisual(
+            gym: widget.gym,
+            network: widget.network,
+            overlayLogoHeight: logoHeight,
+            heroImageOverride: _photos[index],
+            showBrandLogo: false,
+            showFallbackIcon: widget.logoAsset == null,
+            logoAlignment: GymHeroLogoAlignment.bottomRight,
+            photoScrim: PhotoScrim.subtle,
+          );
+        },
+      );
+    }
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        heroLayer,
+        if (_hasGallery && widget.logoAsset != null)
+          GymHeroVisual.floatingLogo(
+            gym: widget.gym,
+            network: widget.network,
+            overlayLogoHeight: logoHeight,
+          ),
+        if (widget.distanceRank != null)
+          Positioned(
+            left: 10,
+            top: 10,
+            child: _DistanceBadge(
+              rank: widget.distanceRank!,
+              distanceKm: widget.gym.distanceKm,
+            ),
+          ),
+        const Positioned(
+          right: 4,
+          top: 4,
+          child: _FavoriteStubButton(),
+        ),
+        if (_hasGallery) ...[
+          Positioned(
+            left: 6,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: _GalleryNavButton(
+                icon: Icons.chevron_left_rounded,
+                onPressed: () => _step(-1),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 6,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: _GalleryNavButton(
+                icon: Icons.chevron_right_rounded,
+                onPressed: () => _step(1),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _GalleryNavButton extends StatelessWidget {
+  const _GalleryNavButton({required this.icon, required this.onPressed});
+
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.28),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        customBorder: const CircleBorder(),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Icon(icon, size: 18, color: Colors.white.withValues(alpha: 0.92)),
+        ),
+      ),
+    );
+  }
+}
+
 class _FavoriteStubButton extends StatelessWidget {
   const _FavoriteStubButton();
 
@@ -238,35 +368,6 @@ class _FavoriteStubButton extends StatelessWidget {
           );
         },
         icon: const Icon(Icons.favorite_border_rounded, color: AppColors.foreground),
-      ),
-    );
-  }
-}
-
-class _GalleryCarouselHint extends StatelessWidget {
-  const _GalleryCarouselHint();
-
-  @override
-  Widget build(BuildContext context) {
-    Widget hint(IconData icon) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.28),
-          shape: BoxShape.circle,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: Icon(icon, size: 18, color: Colors.white.withValues(alpha: 0.92)),
-        ),
-      );
-    }
-
-    return IgnorePointer(
-      child: Stack(
-        children: [
-          Positioned(left: 6, top: 0, bottom: 0, child: Center(child: hint(Icons.chevron_left_rounded))),
-          Positioned(right: 6, top: 0, bottom: 0, child: Center(child: hint(Icons.chevron_right_rounded))),
-        ],
       ),
     );
   }

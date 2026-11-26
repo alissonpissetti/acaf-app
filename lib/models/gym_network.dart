@@ -1,3 +1,5 @@
+import 'network_social_contacts.dart';
+
 /// Rede de academias associada (marca com uma ou mais unidades).
 class GymNetwork {
   const GymNetwork({
@@ -7,6 +9,7 @@ class GymNetwork {
     this.brandLogoAsset,
     this.brandLogoUrl,
     this.brandLogoWidthFactor = 1,
+    this.social,
   });
 
   final String id;
@@ -15,6 +18,7 @@ class GymNetwork {
   final String? brandLogoAsset;
   final String? brandLogoUrl;
   final double brandLogoWidthFactor;
+  final NetworkSocialContacts? social;
 
   String? get logoSource => brandLogoUrl ?? brandLogoAsset;
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/connect_domain.dart';
+import '../data/open_hours_format.dart';
 import '../data/unit_subscription_plans.dart';
 import '../models/gym.dart';
 import '../models/gym_network.dart';
@@ -17,7 +18,9 @@ import 'connect_primary_button.dart';
 import 'gym_description_section.dart';
 import 'gym_features_section.dart';
 import 'gym_modality_booking_section.dart';
+import 'gym_network_contacts_section.dart';
 import 'gym_open_hours_section.dart';
+import 'gym_unit_address_section.dart';
 
 /// Usuário fora do modo guia (cadastro corporativo ou sessão de membro).
 bool userCanPurchaseDailyPass(AppState appState) => !appState.isGuestGuideMode;
@@ -123,6 +126,9 @@ List<Widget> gymUnitEnrollmentSections(
   Gym gym,
   GymNetwork? network, {
   bool showDescription = true,
+  bool showLocationBlock = true,
+  bool showNetworkContacts = true,
+  bool showOpenHours = true,
 }) {
   final appState = context.watch<AppState>();
   final connectSub = appState.activeConnectSubscription;
@@ -132,69 +138,85 @@ List<Widget> gymUnitEnrollmentSections(
   final gymSub = appState.activeGymSubscription;
   final hasGymSubHere = gymSub?.gymId == gym.id;
   final unitSubscribeBlock = hasGymSubHere ? null : appState.unitGymSubscriptionBlockReason(gymId: gym.id);
+  final social = effectiveNetworkSocial(fromNetwork: network?.social, fromUnit: gym.networkSocial);
+  final hasOpenHours = openHoursRows(
+    weeklySchedule: gym.weeklySchedule,
+    summary: gym.openHours,
+  ).isNotEmpty;
+  final amenitiesCardChildren = <Widget>[];
+  void appendAmenity(Widget child) {
+    if (amenitiesCardChildren.isNotEmpty) {
+      amenitiesCardChildren.add(
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Divider(height: 1),
+        ),
+      );
+    }
+    amenitiesCardChildren.add(child);
+  }
+
+  if (showOpenHours && hasOpenHours) {
+    appendAmenity(
+      GymOpenHoursSection(
+        weeklySchedule: gym.weeklySchedule,
+        summary: gym.openHours,
+      ),
+    );
+  }
+  if (gym.modalities.isNotEmpty) {
+    appendAmenity(GymModalitiesSection(modalities: gym.modalities));
+  }
+  if (gym.facilities.isNotEmpty) {
+    appendAmenity(GymFacilitiesSection(facilities: gym.facilities));
+  }
 
   return [
     if (showDescription) ...gymUnitDescriptionBlocks(gym),
-    Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceMuted,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    if (showLocationBlock) ...[
+      Row(
         children: [
-          Row(
-            children: [
-              GymEnrollmentInfoPill(icon: Icons.star_rounded, text: gym.rating.toStringAsFixed(1)),
-              const SizedBox(width: 8),
-              GymEnrollmentInfoPill(
-                icon: Icons.directions_walk_rounded,
-                text: '${gym.distanceKm.toStringAsFixed(1)} km',
-              ),
-            ],
+          if (gym.hasRating)
+            GymEnrollmentInfoPill(icon: Icons.star_rounded, text: gym.rating.toStringAsFixed(1)),
+          if (gym.hasRating) const SizedBox(width: 8),
+          GymEnrollmentInfoPill(
+            icon: Icons.directions_walk_rounded,
+            text: '${gym.distanceKm.toStringAsFixed(1)} km',
           ),
-          const SizedBox(height: 12),
-          Text(gym.locationLabel, style: AppTypography.cardTitle.copyWith(fontSize: 15)),
           if (network != null) ...[
-            const SizedBox(height: 4),
-            Text(network.name, style: AppTypography.bodyMuted),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                network.name,
+                style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+              ),
+            ),
           ],
         ],
       ),
-    ),
-    const SizedBox(height: AppSpacing.block),
-    Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            GymOpenHoursSection(
-              weeklySchedule: gym.weeklySchedule,
-              summary: gym.openHours,
-            ),
-            if (gym.modalities.isNotEmpty) ...[
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: Divider(height: 1),
-              ),
-              GymModalitiesSection(modalities: gym.modalities),
-            ],
-            if (gym.facilities.isNotEmpty) ...[
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: Divider(height: 1),
-              ),
-              GymFacilitiesSection(facilities: gym.facilities),
-            ],
-          ],
+      const SizedBox(height: AppSpacing.section),
+      GymUnitAddressSection(gym: gym),
+      if (showNetworkContacts && social != null) ...[
+        const SizedBox(height: AppSpacing.section),
+        GymNetworkContactsSection(social: social),
+      ],
+      const SizedBox(height: AppSpacing.block),
+    ],
+    if (amenitiesCardChildren.isNotEmpty) ...[
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: amenitiesCardChildren,
+          ),
         ),
       ),
-    ),
-    const SizedBox(height: AppSpacing.section),
+      const SizedBox(height: AppSpacing.section),
+    ],
     if (!appState.isGuestGuideMode) GymModalityBookingSection(gym: gym),
     if (appState.isGuestGuideMode) ...[
       Card(

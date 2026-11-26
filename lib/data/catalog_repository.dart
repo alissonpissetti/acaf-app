@@ -5,6 +5,7 @@ import '../utils/geo_distance.dart';
 import '../data/unit_subscription_plans.dart';
 import '../models/gym.dart';
 import '../models/gym_network.dart';
+import '../models/network_social_contacts.dart';
 import '../services/connect_api.dart';
 
 class CatalogRepository {
@@ -58,10 +59,13 @@ class CatalogRepository {
 
   GymNetwork _mapNetwork(Map<String, dynamic> row) {
     final logoUrl = row['logoUrl'] as String?;
+    final socialRaw = row['social'] as Map<String, dynamic>?;
+    final social = NetworkSocialContacts.fromJson(socialRaw);
     return GymNetwork(
       id: row['id'] as String,
       name: row['name'] as String,
       brandLogoUrl: logoUrl != null && logoUrl.isNotEmpty ? ApiConfig.absoluteUrl(logoUrl) : null,
+      social: social.hasAny ? social : null,
     );
   }
 
@@ -80,6 +84,11 @@ class CatalogRepository {
       name: row['unitName'] as String,
       neighborhood: row['neighborhood'] as String,
       city: row['city'] as String,
+      state: _catalogString(row['state']),
+      zip: _catalogString(row['zip']),
+      streetAddress: _catalogString(row['address']),
+      streetNumber: _catalogString(row['number']),
+      addressComplement: _catalogString(row['complement']),
       rating: 0,
       distanceKm: 0,
       modalities: modalities,
@@ -104,6 +113,7 @@ class CatalogRepository {
       latitude: (row['latitude'] as num?)?.toDouble(),
       longitude: (row['longitude'] as num?)?.toDouble(),
       description: _trimOrNull(row['description'] as String?),
+      networkSocial: _mapNetworkSocial(row['networkSocial']),
     );
 
     return gym.copyWith(
@@ -159,6 +169,32 @@ class CatalogRepository {
     return _gyms.where((g) => g.networkId == networkId).toList();
   }
 
+  bool _unitHasStreet(Gym gym) =>
+      gym.streetAddress != null && gym.streetAddress!.trim().isNotEmpty;
+
+  Gym _mergeAddressFromCatalogRow(Gym gym, Map<String, dynamic> row) {
+    return gym.copyWith(
+      state: _catalogString(row['state']) ?? gym.state,
+      zip: _catalogString(row['zip']) ?? gym.zip,
+      streetAddress: _catalogString(row['address']) ?? gym.streetAddress,
+      streetNumber: _catalogString(row['number']) ?? gym.streetNumber,
+      addressComplement: _catalogString(row['complement']) ?? gym.addressComplement,
+    );
+  }
+
+  /// Listagem `/catalog` pode vir sem campos de endereço; detalhe `/catalog/units/:id` traz o cadastro.
+  Future<void> ensureUnitsAddress(Iterable<String> unitIds) async {
+    final ids = unitIds.toSet();
+    if (ids.isEmpty) return;
+    for (var i = 0; i < _gyms.length; i++) {
+      final gym = _gyms[i];
+      if (!ids.contains(gym.id) || _unitHasStreet(gym)) continue;
+      final row = await _api.fetchCatalogUnit(gym.id);
+      if (row == null) continue;
+      _gyms[i] = _mergeAddressFromCatalogRow(gym, row);
+    }
+  }
+
   void applyDistancesFrom(double latitude, double longitude) {
     _gyms = _gyms
         .map((gym) {
@@ -178,5 +214,17 @@ class CatalogRepository {
     final trimmed = value?.trim();
     if (trimmed == null || trimmed.isEmpty) return null;
     return trimmed;
+  }
+
+  static String? _catalogString(Object? value) {
+    if (value == null) return null;
+    if (value is String) return _trimOrNull(value);
+    return _trimOrNull(value.toString());
+  }
+
+  static NetworkSocialContacts? _mapNetworkSocial(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final social = NetworkSocialContacts.fromJson(raw);
+    return social.hasAny ? social : null;
   }
 }

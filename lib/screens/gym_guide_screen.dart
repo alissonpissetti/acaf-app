@@ -18,7 +18,6 @@ import '../widgets/movly_empty_state.dart';
 import '../widgets/movly_home_header.dart';
 import '../widgets/explore_associates_map.dart';
 import '../widgets/explore_view_toggle.dart';
-import '../widgets/section_header.dart';
 import 'financial_screen.dart';
 import 'gym_network_screen.dart';
 import 'member_check_in_screen.dart';
@@ -237,10 +236,10 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
     final listTitle = blockOnLocation
         ? 'Buscando unidades…'
         : location.loading && location.usingCurrentLocation
-            ? '${allAssociates.length} unidades (atualizando distâncias…)'
+            ? '${_unitsCountLabel(allAssociates.length)} (atualizando distâncias…)'
             : allAssociates.isEmpty
                 ? 'Nenhum resultado'
-                : '${allAssociates.length} unidades perto de você';
+                : '${_unitsNearYouLabel(allAssociates.length)} · ordem por distância';
 
     final mapCenter = location.mapCenter;
     final mappableGyms = _mappableGyms(allAssociates);
@@ -248,11 +247,14 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
       _ensureMapGymsSeed(location, mappableGyms);
     }
     final mapGyms = _viewMode == ExploreViewMode.map ? _mapGyms : mappableGyms;
+    final listIsEmpty = !blockOnLocation && allAssociates.isEmpty;
     final sectionSubtitle = blockOnLocation
         ? null
-        : _viewMode == ExploreViewMode.map
-            ? 'Toque em um pin para abrir a unidade'
-            : 'Ordenadas pela distância da sua região';
+        : listIsEmpty
+            ? 'Nenhuma unidade corresponde à busca atual'
+            : _viewMode == ExploreViewMode.map
+                ? 'Toque em um pin para abrir a unidade'
+                : null;
 
     final headerChildren = <Widget>[
       const MovlyHomeHeader(),
@@ -303,31 +305,53 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
       ],
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.pageX),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: SectionHeader(
-                title: listTitle,
-                subtitle: sectionSubtitle,
-                actionLabel: _hasActiveFilters ? 'Limpar filtros' : null,
-                onAction: _hasActiveFilters ? _clearAllFilters : null,
-              ),
+            Text(
+              listTitle,
+              style: AppTypography.sectionTitle.copyWith(fontSize: 15, height: 1.2),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: ExploreViewToggle(
-                mode: _viewMode,
-                onChanged: (mode) {
-              setState(() {
-                _viewMode = mode;
-                if (mode == ExploreViewMode.map) {
-                  _mapSeedKey = null;
-                }
-              });
-            },
+            if (sectionSubtitle != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                sectionSubtitle,
+                style: AppTypography.bodyMuted.copyWith(fontSize: 13),
               ),
+            ],
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (_hasActiveFilters && !listIsEmpty)
+                  TextButton(
+                    onPressed: _clearAllFilters,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 0),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: AppColors.primary,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: Text('Limpar filtros', style: AppTypography.caption),
+                  ),
+                const Spacer(),
+                ExploreViewToggle(
+                  mode: _viewMode,
+                  onChanged: (mode) {
+                    setState(() {
+                      _viewMode = mode;
+                      if (mode == ExploreViewMode.map) {
+                        _mapSeedKey = null;
+                      }
+                    });
+                  },
+                ),
+              ],
             ),
+            const SizedBox(height: AppSpacing.item),
           ],
         ),
       ),
@@ -339,13 +363,25 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
         children: [
           ...headerChildren,
           if (!blockOnLocation && allAssociates.isEmpty && mapGyms.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.pageX),
-              child: MovlyEmptyState(
-                title: 'Nada por aqui ainda',
-                message: 'Tente outra cidade ou remova alguns filtros para ver academias disponíveis.',
-                actionLabel: _hasActiveFilters ? 'Limpar filtros' : 'Trocar região',
-                onAction: _hasActiveFilters ? _clearAllFilters : () => _onRefresh(),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.pageX,
+                  8,
+                  AppSpacing.pageX,
+                  AppSpacing.section,
+                ),
+                child: Center(
+                  child: MovlyEmptyState(
+                    title: 'Nada por aqui ainda',
+                    message:
+                        'Experimente outra região no topo ou afrouxe os filtros do Guia para ver academias disponíveis.',
+                    actionLabel: _hasActiveFilters ? 'Limpar filtros' : null,
+                    onAction: _hasActiveFilters ? _clearAllFilters : null,
+                    secondaryActionLabel: _hasActiveFilters ? 'Atualizar busca' : 'Atualizar região',
+                    onSecondaryAction: () => _onRefresh(),
+                  ),
+                ),
               ),
             )
           else if (blockOnLocation)
@@ -393,61 +429,92 @@ class _HomeAssociatesScreenState extends State<HomeAssociatesScreen> {
     return RefreshIndicator(
       color: AppColors.onLime,
       onRefresh: _onRefresh,
-      child: ListView(
+      child: CustomScrollView(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.only(bottom: ConnectBottomNav.scrollBottomPadding(context)),
-        children: [
-          ...headerChildren,
-          if (!blockOnLocation && allAssociates.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.pageX),
-              child: MovlyEmptyState(
-                title: 'Nada por aqui ainda',
-                message: 'Tente outra cidade ou remova alguns filtros para ver academias disponíveis.',
-                actionLabel: _hasActiveFilters ? 'Limpar filtros' : 'Trocar região',
-                onAction: _hasActiveFilters
-                    ? _clearAllFilters
-                    : () => _onRefresh(),
+        slivers: [
+          SliverToBoxAdapter(child: Column(children: headerChildren)),
+          if (listIsEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.pageX,
+                  4,
+                  AppSpacing.pageX,
+                  AppSpacing.section,
+                ),
+                child: Align(
+                  alignment: Alignment.center,
+                  child: MovlyEmptyState(
+                    title: 'Nada por aqui ainda',
+                    message:
+                        'Experimente outra região no topo ou afrouxe os filtros do Guia para ver academias disponíveis.',
+                    actionLabel: _hasActiveFilters ? 'Limpar filtros' : null,
+                    onAction: _hasActiveFilters ? _clearAllFilters : null,
+                    secondaryActionLabel:
+                        _hasActiveFilters ? 'Atualizar busca' : 'Atualizar região',
+                    onSecondaryAction: () => _onRefresh(),
+                  ),
+                ),
               ),
             )
           else if (blockOnLocation)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
+            const SliverFillRemaining(
+              hasScrollBody: false,
               child: Center(
                 child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onLime),
               ),
             )
-          else
-            ...associates.asMap().entries.map(
-              (entry) {
-                final associate = entry.value;
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.pageX,
-                    0,
-                    AppSpacing.pageX,
-                    AppSpacing.block,
-                  ),
-                  child: GymCard(
-                    gym: associate,
-                    network: _repository!.networkForUnit(associate),
-                    distanceRank: entry.key + 1,
-                    cardContext: GymCardContext.homeUnitIndex,
-                    networkUnitCount: _repository!.networkUnitCount(associate.networkId),
-                    guideReadOnly: guest,
-                    onTap: () => _openNetwork(associate),
-                  ),
-                );
-              },
+          else ...[
+            SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  final associate = associates[index];
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.pageX,
+                      0,
+                      AppSpacing.pageX,
+                      AppSpacing.block,
+                    ),
+                    child: GymCard(
+                      gym: associate,
+                      network: _repository!.networkForUnit(associate),
+                      distanceRank: index + 1,
+                      cardContext: GymCardContext.homeUnitIndex,
+                      networkUnitCount: _repository!.networkUnitCount(associate.networkId),
+                      guideReadOnly: guest,
+                      onTap: () => _openNetwork(associate),
+                    ),
+                  );
+                },
+                childCount: associates.length,
+              ),
             ),
-          if (_loadingMore && hasMore)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(AppSpacing.pageX, 0, AppSpacing.pageX, AppSpacing.block),
-              child: GymCardSkeleton(),
-            ),
+            if (_loadingMore && hasMore)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(AppSpacing.pageX, 0, AppSpacing.pageX, AppSpacing.block),
+                  child: GymCardSkeleton(),
+                ),
+              ),
+          ],
+          SliverPadding(
+            padding: EdgeInsets.only(bottom: ConnectBottomNav.scrollBottomPadding(context)),
+          ),
         ],
       ),
     );
   }
+}
+
+String _unitsCountLabel(int count) {
+  if (count == 1) return '1 unidade';
+  return '$count unidades';
+}
+
+String _unitsNearYouLabel(int count) {
+  if (count == 1) return '1 unidade perto de você';
+  return '$count unidades perto de você';
 }

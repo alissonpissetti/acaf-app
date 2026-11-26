@@ -27,6 +27,30 @@ class _GymDescriptionSectionState extends State<GymDescriptionSection> {
   bool _expanded = false;
 
   @override
+  void didUpdateWidget(covariant GymDescriptionSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.description != widget.description) {
+      _expanded = false;
+    }
+  }
+
+  bool _exceedsCollapsedLines(
+    BuildContext context,
+    String text,
+    TextStyle style,
+    double maxWidth,
+  ) {
+    if (maxWidth <= 0) return false;
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: _collapsedMaxLines,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: maxWidth);
+    return painter.didExceedMaxLines;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final text = widget.description?.trim();
     final hasText = text != null && text.isNotEmpty;
@@ -42,51 +66,48 @@ class _GymDescriptionSectionState extends State<GymDescriptionSection> {
 
     final bodyText = hasText ? text : 'Sem descrição';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(widget.title, style: titleStyle),
-        const SizedBox(height: AppSpacing.tight),
-        Text(
-          bodyText,
-          style: hasText
-              ? bodyStyle
-              : bodyStyle.copyWith(color: AppColors.textMuted, fontStyle: FontStyle.italic),
-          maxLines: hasText && !_expanded ? _collapsedMaxLines : null,
-          overflow: hasText && !_expanded ? TextOverflow.ellipsis : null,
-        ),
-        if (hasText && _needsExpandToggle(context, text, bodyStyle)) ...[
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => setState(() => _expanded = !_expanded),
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 4),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(
-                _expanded ? 'Ver menos' : 'Ver mais',
-                style: AppTypography.caption.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth.isFinite ? constraints.maxWidth : MediaQuery.sizeOf(context).width;
+        final canCollapse = hasText && _exceedsCollapsedLines(context, text, bodyStyle, maxWidth);
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.title, style: titleStyle),
+            const SizedBox(height: AppSpacing.tight),
+            Text(
+              bodyText,
+              style: hasText
+                  ? bodyStyle
+                  : bodyStyle.copyWith(color: AppColors.textMuted, fontStyle: FontStyle.italic),
+              maxLines: hasText && ! _expanded && canCollapse ? _collapsedMaxLines : null,
+              overflow: hasText && !_expanded && canCollapse ? TextOverflow.ellipsis : null,
+            ),
+            if (hasText && canCollapse) ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    _expanded ? 'Ver menos' : 'Ver mais',
+                    style: AppTypography.caption.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primary,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-        ],
-      ],
+            ],
+          ],
+        );
+      },
     );
-  }
-
-  bool _needsExpandToggle(BuildContext context, String text, TextStyle style) {
-    if (_expanded) return true;
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      maxLines: _collapsedMaxLines,
-      textDirection: Directionality.of(context),
-    )..layout(maxWidth: MediaQuery.sizeOf(context).width - (AppSpacing.pageX * 2) - 32);
-    return painter.didExceedMaxLines;
   }
 }

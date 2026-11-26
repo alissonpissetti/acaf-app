@@ -59,6 +59,33 @@ class GymHeroVisual extends StatelessWidget {
   static bool hasCoverPhoto(Gym gym, {String? override}) =>
       resolveCoverPhoto(gym, override: override) != null;
 
+  /// Logo sobre o hero — fica fixo enquanto o carrossel de fotos troca.
+  static Widget floatingLogo({
+    required Gym gym,
+    GymNetwork? network,
+    double overlayLogoHeight = 44,
+    GymHeroLogoAlignment alignment = GymHeroLogoAlignment.bottomRight,
+    double edgeInset = 10,
+  }) {
+    final logoSource = network?.logoSource ?? gym.brandLogoUrl ?? gym.brandLogoAsset;
+    if (logoSource == null) return const SizedBox.shrink();
+
+    final widthFactor = network?.brandLogoWidthFactor ?? gym.brandLogoWidthFactor;
+
+    return Positioned(
+      right: edgeInset,
+      top: alignment == GymHeroLogoAlignment.topRight ? edgeInset : null,
+      bottom: alignment == GymHeroLogoAlignment.bottomRight ? edgeInset : null,
+      child: _LogoBadge(
+        source: logoSource,
+        width: overlayLogoHeight * widthFactor,
+        height: overlayLogoHeight,
+        semanticLabel: 'Logo ${network?.name ?? gym.name}',
+        elevated: true,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final imagePath = resolveCoverPhoto(gym, override: heroImageOverride);

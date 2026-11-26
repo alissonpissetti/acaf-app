@@ -3,15 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/gym_network_repository.dart';
+import '../data/open_hours_format.dart';
+import '../models/gym_network.dart';
 import '../state/catalog_state.dart';
 import '../models/gym.dart';
-import '../models/gym_network.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import '../widgets/gym_hero_sliver_app_bar.dart';
 import '../widgets/gym_hero_visual.dart';
+import '../widgets/gym_network_contacts_section.dart';
 import '../widgets/gym_photo_gallery.dart';
+import '../widgets/gym_open_hours_section.dart';
 import '../widgets/gym_unit_enrollment_content.dart';
+import '../widgets/gym_unit_address_section.dart';
+import '../utils/external_links.dart';
 
 /// Rede: uma tela com seletor de unidade + contratação (sem lista de cards).
 class GymNetworkScreen extends StatefulWidget {
@@ -31,7 +36,9 @@ class GymNetworkScreen extends StatefulWidget {
 class _GymNetworkScreenState extends State<GymNetworkScreen> {
   List<Gym>? _units;
   Gym? _selected;
+  String? _expandedUnitId;
   bool _initialized = false;
+  bool _addressEnrichStarted = false;
   final _scrollController = ScrollController();
 
   @override
@@ -45,9 +52,24 @@ class _GymNetworkScreenState extends State<GymNetworkScreen> {
     super.didChangeDependencies();
     if (_initialized) return;
     _initialized = true;
-    final repository = GymNetworkRepository(context.read<CatalogState>());
+    final catalog = context.read<CatalogState>();
+    final repository = GymNetworkRepository(catalog);
     _units = repository.unitsForNetwork(widget.network.id);
     _selected = _resolveInitialUnit(_units!);
+    _enrichUnitAddresses(catalog);
+  }
+
+  Future<void> _enrichUnitAddresses(CatalogState catalog) async {
+    if (_addressEnrichStarted || _units == null) return;
+    _addressEnrichStarted = true;
+    await catalog.ensureUnitsAddress(_units!.map((u) => u.id));
+    if (!mounted) return;
+    final repository = GymNetworkRepository(catalog);
+    final units = repository.unitsForNetwork(widget.network.id);
+    setState(() {
+      _units = units;
+      _selected = _resolveInitialUnit(units);
+    });
   }
 
   Gym _resolveInitialUnit(List<Gym> units) {
@@ -59,9 +81,16 @@ class _GymNetworkScreenState extends State<GymNetworkScreen> {
     return units.first;
   }
 
-  void _selectUnit(Gym unit) {
-    if (_selected == null || unit.id == _selected!.id) return;
-    setState(() => _selected = unit);
+  void _onUnitCardTap(Gym unit) {
+    final fromCatalog = context.read<CatalogState>().repository.gymById(unit.id) ?? unit;
+    setState(() {
+      _selected = fromCatalog;
+      if (_expandedUnitId == unit.id) {
+        _expandedUnitId = null;
+      } else {
+        _expandedUnitId = unit.id;
+      }
+    });
   }
 
   @override
@@ -72,6 +101,9 @@ class _GymNetworkScreenState extends State<GymNetworkScreen> {
 
     final units = _units!;
     final gym = _selected!;
+    final catalogNetwork =
+        context.watch<CatalogState>().repository.networkById(widget.network.id) ?? widget.network;
+    final networkSocial = catalogNetwork.social;
     final hasHeroPhoto = GymHeroVisual.hasCoverPhoto(gym);
     final dailyUnits = units.where((u) => u.offersPurchasableDailyPass).toList();
     final double? minDaily = dailyUnits.isEmpty
@@ -80,8 +112,6 @@ class _GymNetworkScreenState extends State<GymNetworkScreen> {
     final minPlan = units
         .expand((u) => u.plans.map((p) => p.pricePerMonth))
         .reduce((a, b) => a < b ? a : b);
-    final networkOffersDaily = minDaily != null;
-
     return Scaffold(
       backgroundColor: AppColors.surface,
       bottomNavigationBar: gymUnitStickyActions(context, gym),
@@ -111,28 +141,42 @@ class _GymNetworkScreenState extends State<GymNetworkScreen> {
                   minDaily: minDaily,
                   minPlan: minPlan,
                 ),
-                ...gymUnitDescriptionBlocks(gym),
                 const SizedBox(height: AppSpacing.section),
-                Text('Escolha a unidade', style: AppTypography.sectionTitle),
+                ...gymUnitDescriptionBlocks(gym),
+                if (networkSocial != null && networkSocial.hasProfileLinks) ...[
+                  const SizedBox(height: AppSpacing.section),
+                  GymNetworkContactsSection(
+                    social: networkSocial,
+                    title: 'Redes sociais',
+                    subtitle: null,
+                    includeWhatsApp: false,
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.section),
+                Text('Unidades da rede', style: AppTypography.sectionTitle),
                 const SizedBox(height: 4),
                 Text(
-                  networkOffersDaily
-                      ? 'Diária ou plano na unidade desejada · ordem por distância'
-                      : 'Planos na unidade desejada · ordem por distância',
+                  units.length == 1
+                      ? 'Uma unidade cadastrada nesta rede'
+                      : '${units.length} unidades · toque para ver detalhes e contratar',
                   style: AppTypography.bodyMuted,
                 ),
                 const SizedBox(height: AppSpacing.item),
-                _NetworkUnitPicker(
+                _NetworkUnitList(
                   units: units,
                   selected: gym,
-                  onSelected: _selectUnit,
+                  expandedUnitId: _expandedUnitId,
+                  onUnitTap: _onUnitCardTap,
                 ),
                 const SizedBox(height: AppSpacing.block),
                 ...gymUnitEnrollmentSections(
                   context,
                   gym,
-                  widget.network,
+                  catalogNetwork,
                   showDescription: false,
+                  showLocationBlock: false,
+                  showNetworkContacts: false,
+                  showOpenHours: false,
                 ),
               ]),
             ),
@@ -169,15 +213,23 @@ class _NetworkSummaryStrip extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (network.brandLogoAsset != null)
+          if (network.logoSource != null)
             Padding(
               padding: const EdgeInsets.only(right: 12),
-              child: Image.asset(
-                network.brandLogoAsset!,
-                height: 44,
-                width: 44 * network.brandLogoWidthFactor,
-                fit: BoxFit.contain,
-              ),
+              child: network.brandLogoAsset != null
+                  ? Image.asset(
+                      network.brandLogoAsset!,
+                      height: 44,
+                      width: 44 * network.brandLogoWidthFactor,
+                      fit: BoxFit.contain,
+                    )
+                  : Image.network(
+                      network.brandLogoUrl!,
+                      height: 44,
+                      width: 44 * network.brandLogoWidthFactor,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
             ),
           Expanded(
             child: Column(
@@ -207,64 +259,205 @@ class _NetworkSummaryStrip extends StatelessWidget {
   }
 }
 
-class _NetworkUnitPicker extends StatelessWidget {
-  const _NetworkUnitPicker({
+class _NetworkUnitList extends StatelessWidget {
+  const _NetworkUnitList({
     required this.units,
     required this.selected,
-    required this.onSelected,
+    required this.expandedUnitId,
+    required this.onUnitTap,
   });
 
   final List<Gym> units;
   final Gym selected;
-  final ValueChanged<Gym> onSelected;
+  final String? expandedUnitId;
+  final ValueChanged<Gym> onUnitTap;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 42,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: units.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final unit = units[index];
-          final isSelected = unit.id == selected.id;
-          return Material(
-            color: isSelected ? AppColors.purpleSoft : AppColors.surface,
-            borderRadius: BorderRadius.circular(22),
-            child: InkWell(
-              onTap: () => onSelected(unit),
-              borderRadius: BorderRadius.circular(22),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(
-                    color: isSelected ? AppColors.primary : AppColors.border,
-                    width: isSelected ? 1.5 : 1,
+    return Column(
+      children: [
+        for (var i = 0; i < units.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          _NetworkUnitCard(
+            unit: units[i],
+            selected: units[i].id == selected.id,
+            expanded: units[i].id == expandedUnitId,
+            onTap: () => onUnitTap(units[i]),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _NetworkUnitCard extends StatelessWidget {
+  const _NetworkUnitCard({
+    required this.unit,
+    required this.selected,
+    required this.expanded,
+    required this.onTap,
+  });
+
+  final Gym unit;
+  final bool selected;
+  final bool expanded;
+  final VoidCallback onTap;
+
+  String get _collapsedSubtitle {
+    final lines = unit.addressLines;
+    if (lines.isNotEmpty) return lines.first;
+    return unit.locationLabel;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasOpenHours = openHoursRows(
+      weeklySchedule: unit.weeklySchedule,
+      summary: unit.openHours,
+    ).isNotEmpty;
+
+    final borderColor = expanded ? AppColors.primary : AppColors.border;
+    final borderWidth = expanded ? 1.5 : 1.0;
+
+    return Material(
+      color: AppColors.surface,
+      elevation: expanded ? 1 : 0,
+      shadowColor: AppColors.movlyInk.withValues(alpha: 0.06),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: borderColor, width: borderWidth),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(15),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: selected ? 4 : 0,
+                    color: AppColors.lime,
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      unit.unitLabel,
-                      style: AppTypography.caption.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: isSelected ? AppColors.primary : AppColors.foreground,
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(selected ? 12 : 14, 12, 14, expanded ? 14 : 12),
+                      child: AnimatedSize(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    unit.unitLabel,
+                                    style: AppTypography.cardTitle.copyWith(fontSize: 15),
+                                  ),
+                                ),
+                                Text(
+                                  '${unit.distanceKm.toStringAsFixed(1)} km',
+                                  style: AppTypography.caption.copyWith(
+                                    color: AppColors.foregroundSecondary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                                  size: 22,
+                                  color: AppColors.textMuted,
+                                ),
+                              ],
+                            ),
+                            if (!expanded) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                _collapsedSubtitle,
+                                style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              if (selected) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Unidade ativa para contratação',
+                                  style: AppTypography.label.copyWith(
+                                    fontSize: 10,
+                                    color: AppColors.movlyPurpleStrong,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ],
+                            if (expanded) ...[
+                              const SizedBox(height: 10),
+                              GymUnitAddressLines(
+                                gym: unit,
+                                style: AppTypography.bodyMuted.copyWith(height: 1.35),
+                              ),
+                              if (hasOpenHours) ...[
+                                const SizedBox(height: 10),
+                                GymOpenHoursSection(
+                                  weeklySchedule: unit.weeklySchedule,
+                                  summary: unit.openHours,
+                                  compact: true,
+                                ),
+                              ],
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: () async {
+                                      await openGymInMaps(unit);
+                                    },
+                                    icon: const Icon(Icons.map_outlined, size: 18),
+                                    label: const Text('Mapa'),
+                                    style: TextButton.styleFrom(
+                                      padding: EdgeInsets.zero,
+                                      minimumSize: Size.zero,
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  if (selected)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.surfaceMuted,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'Ativa',
+                                        style: AppTypography.label.copyWith(
+                                          fontSize: 10,
+                                          color: AppColors.onLime,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${unit.distanceKm.toStringAsFixed(1)} km',
-                      style: AppTypography.caption.copyWith(color: AppColors.textMuted),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }

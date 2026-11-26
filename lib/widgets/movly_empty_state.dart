@@ -15,30 +15,30 @@ class MovlyEmptyIllustration extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 132,
-      height: 132,
+      width: 120,
+      height: 112,
       child: Stack(
         alignment: Alignment.center,
         clipBehavior: Clip.none,
         children: [
           Container(
-            width: 120,
-            height: 120,
+            width: 104,
+            height: 104,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  AppColors.purpleSoft.withValues(alpha: 0.35),
-                  AppColors.limeSoft.withValues(alpha: 0.55),
+                  AppColors.purpleSoft.withValues(alpha: 0.4),
+                  AppColors.limeSoft.withValues(alpha: 0.5),
                 ],
               ),
             ),
           ),
           Container(
-            width: 76,
-            height: 88,
+            width: 72,
+            height: 80,
             decoration: BoxDecoration(
               color: AppColors.surface,
               borderRadius: BorderRadius.circular(18),
@@ -46,23 +46,23 @@ class MovlyEmptyIllustration extends StatelessWidget {
               boxShadow: const [
                 BoxShadow(
                   color: Color(0x1A8254E4),
-                  blurRadius: 16,
-                  offset: Offset(0, 6),
+                  blurRadius: 14,
+                  offset: Offset(0, 5),
                 ),
               ],
             ),
-            child: Icon(icon, size: 40, color: AppColors.primary),
+            child: Icon(icon, size: 36, color: AppColors.primary),
           ),
           Positioned(
-            top: 8,
-            right: 12,
+            top: 4,
+            right: 10,
             child: Container(
-              width: 22,
-              height: 22,
+              width: 20,
+              height: 20,
               decoration: BoxDecoration(
                 color: AppColors.lime,
                 shape: BoxShape.circle,
-                border: Border.all(color: AppColors.surface, width: 3),
+                border: Border.all(color: AppColors.surface, width: 2.5),
               ),
             ),
           ),
@@ -81,6 +81,8 @@ class MovlyEmptyState extends StatelessWidget {
     this.illustration,
     this.actionLabel,
     this.onAction,
+    this.secondaryActionLabel,
+    this.onSecondaryAction,
   });
 
   final String title;
@@ -89,39 +91,65 @@ class MovlyEmptyState extends StatelessWidget {
   final Widget? illustration;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final String? secondaryActionLabel;
+  final VoidCallback? onSecondaryAction;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 8),
-      child: Column(
-        children: [
-          illustration ??
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: AppColors.limeSoft,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Icon(icon, size: 28, color: AppColors.primary),
+    return Align(
+      alignment: Alignment.center,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(22, 28, 22, 24),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.border),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.movlyPurpleDeep.withValues(alpha: 0.04),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
               ),
-          const SizedBox(height: 16),
-          Text(title, style: AppTypography.sectionTitle, textAlign: TextAlign.center),
-          const SizedBox(height: 8),
-          Text(
-            message,
-            style: AppTypography.bodyMuted,
-            textAlign: TextAlign.center,
+            ],
           ),
-          if (actionLabel != null && onAction != null) ...[
-            const SizedBox(height: 20),
-            FilledButton.tonal(
-              onPressed: onAction,
-              child: Text(actionLabel!),
-            ),
-          ],
-        ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              illustration ?? MovlyEmptyIllustration(icon: icon),
+              const SizedBox(height: 20),
+              Text(title, style: AppTypography.sectionTitle, textAlign: TextAlign.center),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                style: AppTypography.bodyMuted.copyWith(height: 1.45),
+                textAlign: TextAlign.center,
+              ),
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(height: 22),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: onAction,
+                    child: Text(actionLabel!),
+                  ),
+                ),
+              ],
+              if (secondaryActionLabel != null && onSecondaryAction != null) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: onSecondaryAction,
+                    child: Text(secondaryActionLabel!),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

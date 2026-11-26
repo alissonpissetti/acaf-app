@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../models/gym.dart';
+import '../state/catalog_state.dart';
 import '../models/gym_network.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
@@ -21,6 +23,7 @@ class GymDetailScreen extends StatefulWidget {
 
 class _GymDetailScreenState extends State<GymDetailScreen> {
   final _scrollController = ScrollController();
+  bool _addressEnrichStarted = false;
 
   @override
   void dispose() {
@@ -29,8 +32,17 @@ class _GymDetailScreenState extends State<GymDetailScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_addressEnrichStarted) return;
+    _addressEnrichStarted = true;
+    context.read<CatalogState>().ensureUnitsAddress([widget.gym.id]);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final gym = widget.gym;
+    final catalogGym = context.watch<CatalogState>().repository.gymById(widget.gym.id);
+    final gym = catalogGym ?? widget.gym;
     final network = widget.network;
     final hasHeroPhoto = GymHeroVisual.hasCoverPhoto(gym);
     final collapsedTitle = network?.name ?? gym.name;

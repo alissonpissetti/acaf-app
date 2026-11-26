@@ -20,6 +20,11 @@ class CatalogState extends ChangeNotifier {
   /// Lista de unidades teve `distanceKm` recalculado (GPS); força rebuild de quem só observa o catálogo.
   void notifyDistancesRecalculated() => notifyListeners();
 
+  Future<void> ensureUnitsAddress(Iterable<String> unitIds) async {
+    await _repository.ensureUnitsAddress(unitIds);
+    notifyListeners();
+  }
+
   Future<void> load() async {
     if (_loading) return;
     _loading = true;

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../data/unit_subscription_plans.dart';
+import '../utils/unit_address.dart';
 import 'daily_pass_offer.dart';
+import 'network_social_contacts.dart';
 
 class GymFacility {
   const GymFacility({required this.label, required this.icon});
@@ -51,6 +53,11 @@ class Gym {
     required this.name,
     required this.neighborhood,
     required this.city,
+    this.state,
+    this.zip,
+    this.streetAddress,
+    this.streetNumber,
+    this.addressComplement,
     required this.rating,
     required this.distanceKm,
     required this.modalities,
@@ -75,6 +82,7 @@ class Gym {
     this.latitude,
     this.longitude,
     this.description,
+    this.networkSocial,
   });
 
   final String id;
@@ -82,6 +90,11 @@ class Gym {
   final String name;
   final String neighborhood;
   final String city;
+  final String? state;
+  final String? zip;
+  final String? streetAddress;
+  final String? streetNumber;
+  final String? addressComplement;
   final double rating;
   final double distanceKm;
   /// Modalidades oferecidas na unidade (musculação, yoga, cross, etc.).
@@ -115,6 +128,7 @@ class Gym {
   final double? longitude;
   /// Texto cadastrado no portal parceiro (`GymUnit.description`).
   final String? description;
+  final NetworkSocialContacts? networkSocial;
 
   bool get hasRating => rating > 0;
 
@@ -136,6 +150,33 @@ class Gym {
   List<String> get photoAssets => photoSources;
 
   String get locationLabel => '$neighborhood · $city';
+
+  String get cityWithState {
+    final parsed = UnitAddressFormat.parseCityState(city, state);
+    return parsed.state.isNotEmpty ? '${parsed.city}/${parsed.state}' : parsed.city;
+  }
+
+  List<String> get addressLines => UnitAddressFormat.lines(
+        address: streetAddress,
+        number: streetNumber,
+        complement: addressComplement,
+        neighborhood: neighborhood,
+        city: city,
+        state: state,
+        zip: zip,
+      );
+
+  bool get hasStructuredAddress => addressLines.isNotEmpty;
+
+  String get mapsSearchQuery => UnitAddressFormat.singleLine(
+        address: streetAddress,
+        number: streetNumber,
+        complement: addressComplement,
+        neighborhood: neighborhood,
+        city: city,
+        state: state,
+        zip: zip,
+      );
 
   /// Modalidades que o visitante vê na compra de diária.
   List<String> get dailyPassIncludedModalities {
@@ -168,6 +209,11 @@ class Gym {
     List<String>? dailyPassModalities,
     double? distanceKm,
     String? description,
+    String? state,
+    String? zip,
+    String? streetAddress,
+    String? streetNumber,
+    String? addressComplement,
   }) {
     return Gym(
       id: id,
@@ -175,6 +221,11 @@ class Gym {
       name: name,
       neighborhood: neighborhood,
       city: city,
+      state: state ?? this.state,
+      zip: zip ?? this.zip,
+      streetAddress: streetAddress ?? this.streetAddress,
+      streetNumber: streetNumber ?? this.streetNumber,
+      addressComplement: addressComplement ?? this.addressComplement,
       rating: rating,
       distanceKm: distanceKm ?? this.distanceKm,
       modalities: modalities,
@@ -199,6 +250,7 @@ class Gym {
       latitude: latitude,
       longitude: longitude,
       description: description ?? this.description,
+      networkSocial: this.networkSocial,
     );
   }
 }

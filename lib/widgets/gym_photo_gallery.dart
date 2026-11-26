@@ -89,11 +89,17 @@ class _GymPhotoGalleryState extends State<GymPhotoGallery> {
                 network: widget.network,
                 overlayLogoHeight: widget.logoHeight,
                 heroImageOverride: photos[index],
-                showBrandLogo: index == 0,
+                showBrandLogo: false,
                 logoAlignment: heroLogoAlignment,
                 photoScrim: PhotoScrim.subtle,
               );
             },
+          ),
+          GymHeroVisual.floatingLogo(
+            gym: widget.gym,
+            network: widget.network,
+            overlayLogoHeight: widget.logoHeight,
+            alignment: heroLogoAlignment,
           ),
           Positioned(
             bottom: 10,
