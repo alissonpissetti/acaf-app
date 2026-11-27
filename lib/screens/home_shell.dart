@@ -18,7 +18,7 @@ class HomeShell extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: AppColors.surfaceMuted,
-      extendBody: false,
+      extendBody: true,
       resizeToAvoidBottomInset: true,
       body: guest
           ? const HomeAssociatesScreen()

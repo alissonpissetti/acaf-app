@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -13,10 +15,10 @@ class ConnectBottomNav extends StatelessWidget {
   const ConnectBottomNav({super.key});
 
   /// Altura só dos ícones + labels (sem safe area).
-  static const _contentHeight = 56.0;
+  static const _contentHeight = 58.0;
 
-  static const _barBackground = AppColors.primary;
-  static const _barBorder = Color(0x1FFFFFFF);
+  static Color get _barBackground => AppColors.primary.withValues(alpha: 0.88);
+  static const _barBorder = Color(0x24FFFFFF);
   static const _labelSelected = Colors.white;
   static const _labelUnselected = Color(0xA6FFFFFF);
   static const _iconSelected = Colors.white;
@@ -31,6 +33,52 @@ class ConnectBottomNav extends StatelessWidget {
 
   static double totalHeight(BuildContext context) =>
       _contentHeight + bottomSafe(context);
+
+  Widget _barChrome({required Widget child}) {
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: _barBackground,
+            border: const Border(top: BorderSide(color: _barBorder)),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  Widget _navBar({
+    required BuildContext context,
+    required int selectedIndex,
+    required ValueChanged<int> onDestinationSelected,
+    required List<NavigationDestination> destinations,
+  }) {
+    final bottomInset = bottomSafe(context);
+    return _barChrome(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: SizedBox(
+          height: _contentHeight,
+          child: MediaQuery.removePadding(
+            context: context,
+            removeBottom: true,
+            child: NavigationBar(
+              height: _contentHeight,
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              shadowColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              selectedIndex: selectedIndex,
+              onDestinationSelected: onDestinationSelected,
+              destinations: destinations,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   void _openCheckIn(BuildContext context) {
     final appState = context.read<AppState>();
@@ -74,13 +122,10 @@ class ConnectBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final guest = context.select<AppState, bool>((s) => s.isGuestGuideMode);
     if (guest) {
-      return DecoratedBox(
-        decoration: const BoxDecoration(
-          color: _barBackground,
-          border: Border(top: BorderSide(color: _barBorder)),
-        ),
-        child: SafeArea(
-          top: false,
+      final bottomInset = bottomSafe(context);
+      return _barChrome(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: bottomInset),
           child: SizedBox(
             height: _contentHeight,
             child: Row(
@@ -130,71 +175,63 @@ class ConnectBottomNav extends StatelessWidget {
       }),
     );
 
-    // NavigationBar já inclui SafeArea inferior — não somar padding manual (empurrava ícones).
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: _barBackground,
-        border: Border(top: BorderSide(color: _barBorder)),
-      ),
-      child: Theme(
-        data: Theme.of(context).copyWith(navigationBarTheme: navTheme),
-        child: NavigationBar(
-          backgroundColor: _barBackground,
-          elevation: 0,
-          shadowColor: Colors.transparent,
-          surfaceTintColor: Colors.transparent,
+    final destinations = hasCheckIn
+        ? const [
+            NavigationDestination(
+              icon: Icon(Icons.explore_outlined),
+              selectedIcon: Icon(Icons.explore_rounded),
+              label: 'Explorar',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.qr_code_scanner_outlined),
+              selectedIcon: Icon(Icons.qr_code_scanner_rounded),
+              label: 'Check-in',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.account_circle_outlined),
+              selectedIcon: Icon(Icons.account_circle_rounded),
+              label: 'Conta',
+            ),
+          ]
+        : const [
+            NavigationDestination(
+              icon: Icon(Icons.explore_outlined),
+              selectedIcon: Icon(Icons.explore_rounded),
+              label: 'Explorar',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.account_circle_outlined),
+              selectedIcon: Icon(Icons.account_circle_rounded),
+              label: 'Conta',
+            ),
+          ];
+
+    return Theme(
+      data: Theme.of(context).copyWith(navigationBarTheme: navTheme),
+      child: _navBar(
+        context: context,
         selectedIndex: selectedIndex,
-            onDestinationSelected: (i) {
-              final state = context.read<AppState>();
-              if (hasCheckIn) {
-                if (i == 1) {
-                  _openCheckIn(context);
-                  return;
-                }
-                if (i == 0) {
-                  state.openGuideTab();
-                } else {
-                  state.openPlanTab();
-                }
-                return;
-              }
-              if (i == 0) {
-                state.openGuideTab();
-              } else {
-                state.openPlanTab();
-              }
-            },
-            destinations: hasCheckIn
-                ? const [
-                    NavigationDestination(
-                      icon: Icon(Icons.explore_outlined),
-                      selectedIcon: Icon(Icons.explore_rounded),
-                      label: 'Explorar',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.qr_code_scanner_outlined),
-                      selectedIcon: Icon(Icons.qr_code_scanner_rounded),
-                      label: 'Check-in',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.account_circle_outlined),
-                      selectedIcon: Icon(Icons.account_circle_rounded),
-                      label: 'Conta',
-                    ),
-                  ]
-                : const [
-                    NavigationDestination(
-                      icon: Icon(Icons.explore_outlined),
-                      selectedIcon: Icon(Icons.explore_rounded),
-                      label: 'Explorar',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.account_circle_outlined),
-                      selectedIcon: Icon(Icons.account_circle_rounded),
-                      label: 'Conta',
-                    ),
-                  ],
-        ),
+        onDestinationSelected: (i) {
+          final state = context.read<AppState>();
+          if (hasCheckIn) {
+            if (i == 1) {
+              _openCheckIn(context);
+              return;
+            }
+            if (i == 0) {
+              state.openGuideTab();
+            } else {
+              state.openPlanTab();
+            }
+            return;
+          }
+          if (i == 0) {
+            state.openGuideTab();
+          } else {
+            state.openPlanTab();
+          }
+        },
+        destinations: destinations,
       ),
     );
   }

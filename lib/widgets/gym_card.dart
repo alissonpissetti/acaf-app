@@ -10,6 +10,7 @@ import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import 'gym_hero_visual.dart';
+import 'gym_photo_viewer.dart';
 
 enum GymCardContext {
   /// Lista inicial: cada item é uma unidade (distância); abre a rede.
@@ -272,6 +273,24 @@ class _GymCardHeroGalleryState extends State<_GymCardHeroGallery> {
       fit: StackFit.expand,
       children: [
         heroLayer,
+        if (_photos.isNotEmpty)
+          Positioned.fill(
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => openGymPhotoViewer(
+                  context,
+                  sources: _photos,
+                  initialIndex: _index,
+                ),
+                child: Semantics(
+                  button: true,
+                  label: 'Ampliar fotos da unidade',
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
         if (_hasGallery && widget.logoAsset != null)
           GymHeroVisual.floatingLogo(
             gym: widget.gym,
