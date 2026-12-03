@@ -170,6 +170,12 @@ class ConnectApi {
     }
   }
 
+  Future<Map<String, dynamic>?> fetchConnectPlanQuotes(String enrollmentCode) async {
+    final code = enrollmentCode.trim();
+    if (code.isEmpty) return null;
+    return _getJson('/connect/plan-quotes?code=${Uri.encodeQueryComponent(code)}');
+  }
+
   Future<Map<String, dynamic>?> fetchCatalog({String? city, String? q}) async {
     final params = <String>[];
     if (city != null && city.trim().isNotEmpty) {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/connect_plans.dart';
+import '../services/connect_api.dart';
 import '../models/connect_product_plan.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
@@ -37,6 +38,29 @@ class _MyPlanContent extends StatefulWidget {
 
 class _MyPlanContentState extends State<_MyPlanContent> {
   bool _changingPlan = false;
+  Map<String, Map<String, dynamic>> _planQuotes = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadPlanQuotes());
+  }
+
+  Future<void> _loadPlanQuotes() async {
+    final code = context.read<AppState>().companyEnrollment?.code;
+    if (code == null || code.trim().isEmpty) return;
+    final data = await ConnectApi().fetchConnectPlanQuotes(code);
+    final plans = data?['plans'] as List<dynamic>? ?? const [];
+    final map = <String, Map<String, dynamic>>{};
+    for (final row in plans) {
+      if (row is! Map<String, dynamic>) continue;
+      final id = row['id'] as String?;
+      if (id == null) continue;
+      map[id] = row;
+    }
+    if (!mounted) return;
+    setState(() => _planQuotes = map);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -115,6 +139,7 @@ class _MyPlanContentState extends State<_MyPlanContent> {
                   padding: const EdgeInsets.only(bottom: AppSpacing.item),
                   child: _ConnectPlanCard(
                     plan: plan,
+                    quote: _planQuotes[plan.id],
                     selected: selectedId == plan.id,
                     onSelect: () => context.read<AppState>().selectConnectPlan(plan.id),
                   ),
@@ -426,11 +451,13 @@ class _ComparisonTile extends StatelessWidget {
 class _ConnectPlanCard extends StatelessWidget {
   const _ConnectPlanCard({
     required this.plan,
+    this.quote,
     required this.selected,
     required this.onSelect,
   });
 
   final ConnectProductPlan plan;
+  final Map<String, dynamic>? quote;
   final bool selected;
   final VoidCallback onSelect;
 
@@ -484,13 +511,26 @@ class _ConnectPlanCard extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 4),
-                        Text(
-                          'R\$ ${plan.pricePerMonth.toStringAsFixed(2)}/mês',
-                          style: AppTypography.caption.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.orange,
+                        if (quote != null) ...[
+                          Text(
+                            'Você paga R\$ ${(quote!['employeeCharge'] as num?)?.toDouble().toStringAsFixed(2) ?? plan.pricePerMonth.toStringAsFixed(2)}/mês',
+                            style: AppTypography.caption.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.orange,
+                            ),
                           ),
-                        ),
+                          Text(
+                            'Plano R\$ ${(quote!['catalogPrice'] as num?)?.toDouble().toStringAsFixed(2) ?? plan.pricePerMonth.toStringAsFixed(2)} · empresa até R\$ ${(quote!['companySubsidy'] as num?)?.toDouble().toStringAsFixed(2) ?? '—'}',
+                            style: AppTypography.bodyMuted.copyWith(fontSize: 12),
+                          ),
+                        ] else
+                          Text(
+                            'R\$ ${plan.pricePerMonth.toStringAsFixed(2)}/mês',
+                            style: AppTypography.caption.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.orange,
+                            ),
+                          ),
                         const SizedBox(height: 6),
                         Text(plan.description, style: AppTypography.bodyMuted.copyWith(fontSize: 13)),
                       ],
